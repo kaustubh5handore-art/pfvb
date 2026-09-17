@@ -1,0 +1,24 @@
+# Pinned with >= rather than == : compiled packages (pydantic-core, etc.)
+# publish wheels for each Python version some time after that version ships,
+# so an old exact pin on a brand-new interpreter forces pip to compile from
+# source, which fails without a C/Rust toolchain installed. See README
+# troubleshooting section if you hit a "linker not found" / build error.
+google-genai>=1.0.0
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.1
+python-multipart>=0.0.9
+pydantic>=2.12.0
+httpx>=0.27.0
+supabase>=2.5.0
+redis[asyncio]>=5.0.6
+python-dotenv>=1.0.1
+slowapi>=0.1.9
+twilio>=9.3.2
+pydub>=0.25.1
+# Python 3.13+ removed the built-in audioop module that pydub depends on.
+# Without this, `import pydub` crashes with "ModuleNotFoundError: No module
+# named 'pyaudioop'" on any Python 3.13/3.14 install (very common on
+# freshly-installed Windows machines in 2026).
+audioop-lts>=0.2.2; python_version >= "3.13"
+pytest>=8.2.2
+pytest-asyncio>=0.23.7

@@ -1,0 +1,23 @@
+{
+  "name": "PFVB — Navigation + government-services assistant",
+  "short_name": "PFVB",
+  "description": "Real-time AI navigation for visually impaired Indians, plus spoken help with government processes, documents, and complaints. Hindi, Marathi, Tamil, English.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "en-IN",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

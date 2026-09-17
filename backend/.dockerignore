@@ -1,0 +1,8 @@
+# Keep the build context small — .venv alone is hundreds of MB.
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+.env

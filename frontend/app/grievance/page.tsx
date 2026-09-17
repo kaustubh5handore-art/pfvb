@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+import LanguagePicker, { Language } from "@/components/LanguagePicker";
+import { useSpeechInput } from "@/hooks/useSpeechInput";
+import { LANG_TO_LOCALE } from "@/lib/languageLocale";
+import {
+  fileGrievance,
+  getGrievanceHistory,
+  getVoiceBridgeSessionId,
+  GrievanceHistoryItem,
+  GrievanceResponse,
+} from "@/lib/voicebridgeApi";
+
+export default function GrievancePage() {
+  const [language, setLanguage] = useState<Language>("hindi");
+  const { transcript, listening, error, start, stop, supported } = useSpeechInput(
+    LANG_TO_LOCALE[language]
+  );
+
+  const [result, setResult] = useState<GrievanceResponse | null>(null);
+  const [history, setHistory] = useState<GrievanceHistoryItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+
+  const sessionId = typeof window !== "undefined" ? getVoiceBridgeSessionId() : "";
+
+  const loadHistory = () => {
+    if (!sessionId) return;
+    getGrievanceHistory(sessionId).then(setHistory).catch(() => {});
+  };
+
+  useEffect(() => {
+    loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!transcript) return;
+    setLoading(true);
+    setApiError(null);
+    fileGrievance(transcript, language, sessionId)
+      .then((res) => {
+        setResult(res);
+        loadHistory();
+      })
+      .catch((err: Error) => setApiError(err.message))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcript]);
+
+  return (
+    <main>
+      <header className="navigate-header">
+        <Link href="/" className="back-link" aria-label="Go back to home page">
+          ← Home
+        </Link>
+        <h1 className="navigate-title">Speak a complaint</h1>
+      </header>
+
+      <div className="vb-panel">
+        <p className="vb-hint">
+          Tell me your problem in your own words. I&apos;ll turn it into a formal complaint and
+          save it here.
+        </p>
+
+        <LanguagePicker value={language} onChange={setLanguage} />
+
+        <button
+          type="button"
+          className={`vb-mic-button ${listening ? "vb-mic-recording" : ""}`}
+          disabled={!supported}
+          onClick={listening ? stop : start}
+        >
+          {listening ? "● Listening… tap to stop" : "🎙 Tap to speak your complaint"}
+        </button>
+        {error && <p className="vb-hint">{error}</p>}
+        {transcript && <div className="vb-transcript">“{transcript}”</div>}
+        {loading && <p className="vb-hint">Preparing your complaint…</p>}
+        {apiError && <div className="vb-answer-box vb-warn">{apiError}</div>}
+
+        {result && (
+          <>
+            <div className="vb-field">
+              <label>Department</label>
+              <div className="vb-field-value">{result.ministry_or_department}</div>
+            </div>
+            <div className="vb-field">
+              <label>Subject</label>
+              <div className="vb-field-value">{result.subject}</div>
+            </div>
+            <div className="vb-field">
+              <label>Urgency</label>
+              <div className="vb-field-value">{result.urgency}</div>
+            </div>
+            <div className="vb-field">
+              <label>Formal complaint text</label>
+              <div className="vb-field-value">{result.formal_complaint_text}</div>
+            </div>
+            {result.missing_information.length > 0 && (
+              <div className="vb-missing-list">
+                Before submitting, please also tell me: {result.missing_information.join("; ")}
+              </div>
+            )}
+            <button type="button" className="btn-secondary" style={{ marginTop: 12 }}>
+              Copy for CPGRAMS submission
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ marginTop: 16, width: "100%" }}
+          onClick={() => setShowHistory((v) => !v)}
+        >
+          {showHistory ? "Hide past complaints" : `Show past complaints (${history.length})`}
+        </button>
+        {showHistory && (
+          <div style={{ marginTop: 14 }}>
+            {history.length === 0 && <p className="vb-hint">No past complaints saved yet on this device.</p>}
+            {history.map((item) => (
+              <div key={item.id} className="vb-field">
+                <label>
+                  {new Date(item.created_at).toLocaleDateString()} — {item.subject}
+                </label>
+                <div className="vb-field-value">{item.formal_complaint_text}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
