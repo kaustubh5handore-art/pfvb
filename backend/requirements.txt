@@ -20,5 +20,8 @@ pydub>=0.25.1
 # named 'pyaudioop'" on any Python 3.13/3.14 install (very common on
 # freshly-installed Windows machines in 2026).
 audioop-lts>=0.2.2; python_version >= "3.13"
+# PFVB's self-trained emotion classifier (TF-IDF + Logistic Regression).
+scikit-learn>=1.5.0
+joblib>=1.4.0
 pytest>=8.2.2
 pytest-asyncio>=0.23.7
