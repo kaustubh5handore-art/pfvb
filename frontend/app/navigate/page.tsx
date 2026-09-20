@@ -9,6 +9,7 @@ import SettingsPanel from "@/components/SettingsPanel";
 import VoiceAlert from "@/components/VoiceAlert";
 import { useFrameCapture } from "@/hooks/useFrameCapture";
 import { useCloudVoice } from "@/hooks/useCloudVoice";
+import { useMotionAlert } from "@/hooks/useMotionAlert";
 import { DangerLevel, useVoiceOutput } from "@/hooks/useVoiceOutput";
 import { analyzeFrame, getSessionId } from "@/lib/api";
 import { triggerAlertFeedback } from "@/lib/feedback";
@@ -70,6 +71,17 @@ const DEMO_SCENARIOS: Record<Language, DemoScene[]> = {
 };
 
 const TIP_STORAGE_KEY = "pathfinder_tip_dismissed";
+
+// Generic motion pre-alert cues — deliberately vague ("be careful right
+// now") because the local frame-differencing detector does NOT know what
+// moved; the Gemini cycle names the object ~2s later. Prefixes match the
+// warning level used by the demo scenarios and the backend cue format.
+const MOTION_CUES: Record<Language, { native: string; roman: string }> = {
+  hindi: { native: "सावधान!", roman: "Savdhan!" },
+  marathi: { native: "सावध!", roman: "Saavdhan!" },
+  tamil: { native: "எச்சரிக்கை!", roman: "Echarikkai!" },
+  english: { native: "Careful!", roman: "Careful!" },
+};
 
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -174,6 +186,20 @@ export default function NavigatePage() {
     [speak, settings.alertFeedback, language, playCloudVoice]
   );
 
+  // Fast local motion pre-alert (frame differencing, ~250ms, no AI):
+  // fires a generic "Savdhan!"-style warning through the same announce()
+  // pipeline as every other cue, so vibration/beep/banner/voice all stay
+  // consistent with the app's warning level. The Gemini cycle is untouched
+  // and still provides the specific description right after.
+  const handleMotionAlert = useCallback(() => {
+    const cue = MOTION_CUES[language] ?? MOTION_CUES.hindi;
+    announce(cue.native, "warning", language, cue.roman);
+  }, [announce, language]);
+  const { currentScore: motionScore } = useMotionAlert(videoRef, {
+    enabled: active,
+    onAlert: handleMotionAlert,
+  });
+
   const handleFrame = useCallback(
     async (imageBase64: string) => {
       try {
@@ -242,7 +268,13 @@ export default function NavigatePage() {
     setAlert(null);
   }, []);
 
-  const handleCameraReady = useCallback(() => {
+  const handleCameraReady = useCallback((video: HTMLVideoElement) => {
+    // CameraFeed hands over its live <video> element here. Storing it in
+    // videoRef is what feeds BOTH the Gemini frame capture loop and the
+    // local motion pre-alert — without this, videoRef.current stays null
+    // and real mode never sends a single frame (demo mode masked this
+    // because it doesn't use the camera at all).
+    videoRef.current = video;
     setCameraLive(true);
     setError(null);
     setFramesSent(0);
@@ -362,7 +394,7 @@ export default function NavigatePage() {
             <div className="hud-chip" aria-hidden="true">
               {paused
                 ? "⏸ paused"
-                : `${alert?.latencyMs ?? "–"} ms${alert?.cached ? " · cached" : ""}`}
+                : `${alert?.latencyMs ?? "–"} ms${alert?.cached ? " · cached" : ""} · motion ${motionScore.toFixed(0)}`}
             </div>
           )}
         </div>
