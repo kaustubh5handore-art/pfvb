@@ -31,6 +31,29 @@ async def log_session(language: str) -> str:
     return session_id
 
 
+async def ensure_session(session_id: str, language: str = "hindi") -> None:
+    """Idempotently ensure a session row exists before logging events against
+    it. Safe to call on every request.
+
+    Needed because the frontend generates its own session_id client-side and
+    navigation_events has an FK to sessions - without this, every event
+    insert for a client-generated id died on the FK (23503).
+
+    Check-then-insert rather than an upsert on purpose: PostgREST upsert is
+    INSERT .. ON CONFLICT DO UPDATE, and with the current Supabase RLS
+    policies (anon may INSERT but not UPDATE sessions) the UPDATE branch of
+    an upsert against an existing row dies with 42501. The tiny race window
+    (two first-frames for the same new session at once) is acceptable here -
+    the loser just fails this frame's analytics log and the next frame
+    retries; navigation itself is never affected.
+    """
+    client = _get_client()
+    existing = client.table("sessions").select("id").eq("id", session_id).limit(1).execute()
+    if existing.data:
+        return
+    client.table("sessions").insert({"id": session_id, "language": language}).execute()
+
+
 async def log_navigation_event(
     session_id: str, danger_level: str, language: str, response_ms: int
 ) -> None:

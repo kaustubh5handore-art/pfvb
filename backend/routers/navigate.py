@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from middleware.security import limiter
 from services import cache, gemini_vision
-from services.db import log_navigation_event, log_session
+from services.db import ensure_session, log_navigation_event, log_session
 from services.priority_queue import sanitize_danger_level
 
 logger = logging.getLogger("pathfinder.navigate")
@@ -121,6 +121,10 @@ async def _log_async(body: AnalyzeRequest, result: dict) -> None:
     """Best-effort analytics logging — failures must not affect the response."""
     try:
         session_id = body.session_id or await log_session(body.language)
+        # navigation_events has an FK to sessions; the frontend generates its
+        # own session_id, so upsert the session row first or every event
+        # insert dies on the FK (23503). Idempotent - safe on every frame.
+        await ensure_session(session_id, body.language)
         await log_navigation_event(
             session_id=session_id,
             danger_level=result["danger_level"],
