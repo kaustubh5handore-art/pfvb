@@ -13,6 +13,7 @@ import { Language, synthesizeSpeech } from "@/lib/api";
  */
 export function useCloudVoice(enabled: boolean, language: Language) {
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [playing, setPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
@@ -47,6 +48,7 @@ export function useCloudVoice(enabled: boolean, language: Language) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
+    setPlaying(false);
   }, []);
 
   const play = useCallback(
@@ -81,8 +83,11 @@ export function useCloudVoice(enabled: boolean, language: Language) {
 
         const audio = new Audio(url);
         audio.volume = 1.0;
+        audio.onended = () => setPlaying(false);
+        audio.onerror = () => setPlaying(false);
         audioRef.current = audio;
         await audio.play();
+        setPlaying(true);
         return true;
       } catch {
         // Autoplay policy or decode failure — let the caller fall back.
@@ -92,5 +97,5 @@ export function useCloudVoice(enabled: boolean, language: Language) {
     [stop]
   );
 
-  return { play, stop, available };
+  return { play, stop, available, playing };
 }

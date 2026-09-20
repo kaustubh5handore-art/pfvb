@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import CameraFeed from "@/components/CameraFeed";
@@ -10,6 +10,8 @@ import VoiceAlert from "@/components/VoiceAlert";
 import { useFrameCapture } from "@/hooks/useFrameCapture";
 import { useCloudVoice } from "@/hooks/useCloudVoice";
 import { useMotionAlert } from "@/hooks/useMotionAlert";
+import { useVoiceCommands } from "@/hooks/useVoiceCommands";
+import { LANG_TO_LOCALE } from "@/lib/languageLocale";
 import { DangerLevel, useVoiceOutput } from "@/hooks/useVoiceOutput";
 import { analyzeFrame, getSessionId } from "@/lib/api";
 import { triggerAlertFeedback } from "@/lib/feedback";
@@ -83,6 +85,10 @@ const MOTION_CUES: Record<Language, { native: string; roman: string }> = {
   english: { native: "Careful!", roman: "Careful!" },
 };
 
+// Wake word variants: Chrome's hi-IN recognizer may transcribe "PFVB" as
+// letters, romanised Hindi, or Devanagari depending on pronunciation.
+const WAKE_WORDS = ["pfvb", "p f v b", "पीएफवीबी", "पी एफ वी बी"];
+
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -121,7 +127,7 @@ export default function NavigatePage() {
     settings.voiceURI
   );
   const cloudVoice = useCloudVoice(settings.cloudVoice, language);
-  const { play: playCloudVoice } = cloudVoice;
+  const { play: playCloudVoice, playing: cloudVoicePlaying } = cloudVoice;
 
   // Online/offline indicator — the PWA shell still loads offline.
   useEffect(() => {
@@ -298,6 +304,42 @@ export default function NavigatePage() {
     });
   }, [speak, language, playCloudVoice]);
 
+  // Hands-free voice commands: "PFVB, repeat" / "PFVB, pause" / "PFVB,
+  // resume" — for users who can't tap buttons while walking. The hook
+  // suspends listening whenever ANY app audio is playing (speechSynthesis
+  // or the Sarvam cloud voice) so the mic never hears PFVB's own cues.
+  const isOutputPlaying = useCallback(
+    () => window.speechSynthesis?.speaking || cloudVoicePlaying,
+    [cloudVoicePlaying]
+  );
+  const voiceCommands = useMemo(
+    () => [
+      {
+        keywords: ["repeat", "दोहरा", "फिर से सुनाओ", "again"],
+        action: repeatLastCue,
+        description: "Repeat last cue",
+      },
+      {
+        keywords: ["pause", "stop", "रुको", "रोको", "थांबा"],
+        action: () => setPaused(true),
+        description: "Pause navigation",
+      },
+      {
+        keywords: ["resume", "continue", "चालू", "जारी", "पुढे"],
+        action: () => setPaused(false),
+        description: "Resume navigation",
+      },
+    ],
+    [repeatLastCue]
+  );
+  const { listening: voiceListening, lastCommand } = useVoiceCommands({
+    enabled: active,
+    language: LANG_TO_LOCALE[language],
+    wakeWords: WAKE_WORDS,
+    commands: voiceCommands,
+    isOutputPlaying,
+  });
+
   // Starting navigation is an explicit tap: it unlocks speech synthesis
   // (required on many mobile browsers) before the first cue can play.
   const handleStart = useCallback(() => {
@@ -470,6 +512,13 @@ export default function NavigatePage() {
                 : "● Watching every 2 seconds"
               : "○ Waiting for camera"}
         </span>
+        {capturing && (
+          <span aria-live="polite">
+            {voiceListening
+              ? `🎤 Voice on — say "PFVB" + a command${lastCommand ? ` · last: ${lastCommand}` : ""}`
+              : "🎤 Voice standby"}
+          </span>
+        )}
         <span className="hud-meta" aria-hidden="true">
           {demoMode
             ? `scene ${demoIndex + 1}/${DEMO_SCENARIOS[language].length}`
