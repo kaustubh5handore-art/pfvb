@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import CameraFeed from "@/components/CameraFeed";
@@ -96,6 +97,7 @@ function formatDuration(seconds: number): string {
 }
 
 export default function NavigatePage() {
+  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastCueRef = useRef<{ text: string; level: DangerLevel; roman?: string } | null>(
     null
@@ -151,6 +153,9 @@ export default function NavigatePage() {
 
   // Session timer runs while capturing (live or demo) and not paused.
   const active = (cameraLive || demoMode) && !paused;
+  // Camera/demo is up (even while paused) — gates the voice-command mic so
+  // "PFVB, start" can resume a paused session by voice.
+  const capturing = cameraLive || demoMode;
   useEffect(() => {
     if (!active) return;
     const t = window.setInterval(() => setSessionSeconds((s) => s + 1), 1000);
@@ -315,25 +320,32 @@ export default function NavigatePage() {
   const voiceCommands = useMemo(
     () => [
       {
-        keywords: ["repeat", "दोहरा", "फिर से सुनाओ", "again"],
+        keywords: ["repeat", "again", "दोहराओ", "दोहरा", "फिर से बोलो", "फिर से"],
         action: repeatLastCue,
         description: "Repeat last cue",
       },
       {
-        keywords: ["pause", "stop", "रुको", "रोको", "थांबा"],
+        keywords: ["stop", "pause", "रोको", "बंद करो", "थांबा"],
         action: () => setPaused(true),
         description: "Pause navigation",
       },
       {
-        keywords: ["resume", "continue", "चालू", "जारी", "पुढे"],
+        keywords: ["start", "resume", "continue", "शुरू", "चालू करो", "जारी"],
         action: () => setPaused(false),
-        description: "Resume navigation",
+        description: "Start/resume navigation",
+      },
+      {
+        keywords: ["home", "go back", "वापस", "घर"],
+        action: () => router.push("/"),
+        description: "Go home",
       },
     ],
-    [repeatLastCue]
+    [repeatLastCue, router]
   );
-  const { listening: voiceListening, lastCommand } = useVoiceCommands({
-    enabled: active,
+  const { listening: voiceCommandsListening, lastCommand } = useVoiceCommands({
+    // `capturing` (camera live), NOT `active`: while paused the mic must
+    // stay on, otherwise "PFVB, start" could never resume by voice.
+    enabled: capturing,
     language: LANG_TO_LOCALE[language],
     wakeWords: WAKE_WORDS,
     commands: voiceCommands,
@@ -353,7 +365,6 @@ export default function NavigatePage() {
   }, []);
 
   const currentScene = demoMode ? DEMO_SCENARIOS[language][demoIndex] : null;
-  const capturing = cameraLive || demoMode;
 
   return (
     <main className="navigate-page">
@@ -514,8 +525,8 @@ export default function NavigatePage() {
         </span>
         {capturing && (
           <span aria-live="polite">
-            {voiceListening
-              ? `🎤 Voice on — say "PFVB" + a command${lastCommand ? ` · last: ${lastCommand}` : ""}`
+            {voiceCommandsListening
+              ? `🎤 Listening for "PFVB"...${lastCommand ? ` · Heard: ${lastCommand}` : ""}`
               : "🎤 Voice standby"}
           </span>
         )}
