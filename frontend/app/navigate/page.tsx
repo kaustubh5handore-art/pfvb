@@ -88,7 +88,11 @@ const MOTION_CUES: Record<Language, { native: string; roman: string }> = {
 
 // Wake word variants: Chrome's hi-IN recognizer may transcribe "PFVB" as
 // letters, romanised Hindi, or Devanagari depending on pronunciation.
-const WAKE_WORDS = ["pfvb", "p f v b", "पीएफवीबी", "पी एफ वी बी"];
+// Wake word leads with the real word "Pathfinder" (fuzzy-matched with
+// Levenshtein distance ≤2 inside the hook) — spelled-out acronyms like
+// "PFVB" mis-transcribe ("PFPVB"), real words don't. The acronym and
+// Devanagari variants stay as literal fallbacks.
+const WAKE_WORDS = ["pathfinder", "pfvb", "पीएफवीबी", "पी एफ वी बी"];
 
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -309,14 +313,11 @@ export default function NavigatePage() {
     });
   }, [speak, language, playCloudVoice]);
 
-  // Hands-free voice commands: "PFVB, repeat" / "PFVB, pause" / "PFVB,
-  // resume" — for users who can't tap buttons while walking. The hook
-  // suspends listening whenever ANY app audio is playing (speechSynthesis
-  // or the Sarvam cloud voice) so the mic never hears PFVB's own cues.
-  const isOutputPlaying = useCallback(
-    () => window.speechSynthesis?.speaking || cloudVoicePlaying,
-    [cloudVoicePlaying]
-  );
+  // Hands-free voice commands: "Pathfinder, repeat" / "Pathfinder, stop" /
+  // "Pathfinder, home" — for users who can't tap buttons while walking.
+  // The hook itself suspends listening whenever app audio is playing
+  // (speechSynthesis or the Sarvam cloud voice via isOutputPlaying below),
+  // so the mic never hears PFVB's own cues.
   const voiceCommands = useMemo(
     () => [
       {
@@ -325,7 +326,7 @@ export default function NavigatePage() {
         description: "Repeat last cue",
       },
       {
-        keywords: ["stop", "pause", "रोको", "बंद करो", "थांबा"],
+        keywords: ["stop", "pause", "stock", "रोको", "बंद करो", "थांबा"],
         action: () => setPaused(true),
         description: "Pause navigation",
       },
@@ -348,12 +349,14 @@ export default function NavigatePage() {
     lastHeard,
   } = useVoiceCommands({
     // `capturing` (camera live), NOT `active`: while paused the mic must
-    // stay on, otherwise "PFVB, start" could never resume by voice.
+    // stay on, otherwise "Pathfinder, start" could never resume by voice.
     enabled: capturing,
     language: LANG_TO_LOCALE[language],
     wakeWords: WAKE_WORDS,
     commands: voiceCommands,
-    isOutputPlaying,
+    // Sarvam cloud-voice <audio> playing — the hook ORs this with
+    // speechSynthesis.speaking and pauses the mic while either is active.
+    isOutputPlaying: cloudVoicePlaying,
   });
 
   // Starting navigation is an explicit tap: it unlocks speech synthesis
