@@ -342,7 +342,11 @@ export default function NavigatePage() {
     ],
     [repeatLastCue, router]
   );
-  const { listening: voiceCommandsListening, lastCommand } = useVoiceCommands({
+  const {
+    listening: voiceCommandsListening,
+    lastCommand,
+    lastHeard,
+  } = useVoiceCommands({
     // `capturing` (camera live), NOT `active`: while paused the mic must
     // stay on, otherwise "PFVB, start" could never resume by voice.
     enabled: capturing,
@@ -537,6 +541,19 @@ export default function NavigatePage() {
           · {cuesSpoken} cues · {formatDuration(sessionSeconds)}
         </span>
         {!ttsSupported && <span>Voice output not supported in this browser</span>}
+        {/* Diagnostic: raw recognizer transcript + active locale, updated on
+            EVERY recognition result (match or no match) so wake-word misses
+            and mishearings are visible instead of silent. */}
+        {capturing && (
+          <div
+            className="hud-meta"
+            style={{ width: "100%", fontSize: "0.8em", opacity: 0.7 }}
+            aria-hidden="true"
+          >
+            Recognizing in: {LANG_TO_LOCALE[language]} · Raw transcript: "
+            {lastHeard || "—"}"
+          </div>
+        )}
       </section>
     </main>
   );
