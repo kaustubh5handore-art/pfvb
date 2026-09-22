@@ -95,6 +95,27 @@ const FOR_DEAF = [
 
 const FOR_EVERYONE = [
   {
+    href: "/sos",
+    title: "Emergency help (SOS)",
+    problem: "requesting help during emergencies",
+    body: "One giant button opens your saved emergency contacts as huge call and message buttons, with your location ready to share. Nothing is sent automatically — you stay in control.",
+    live: true,
+  },
+  {
+    href: "/simplify",
+    title: "Simplify text",
+    problem: "understanding complex written information",
+    body: "Paste a dense government letter or notice; PFVB rewrites it in very simple words (keeping every fact) and reads it aloud.",
+    live: true,
+  },
+  {
+    href: "/reminders",
+    title: "Reminders",
+    problem: "remembering tasks, appointments, and medicines",
+    body: "Type or speak a reminder with a time; PFVB announces it with voice and vibration when it's due. Saved in your browser.",
+    live: true,
+  },
+  {
     href: "/grievance",
     title: "File complaints",
     problem: "reporting accessibility and service problems",

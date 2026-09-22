@@ -1446,3 +1446,81 @@ html[data-textsize="xl"] .settings-toggle {
   color: var(--text-tertiary);
   border: 1px solid var(--border);
 }
+
+/* ===== SOS (/sos) ===== */
+.sos-button {
+  width: 100%;
+  min-height: 180px;
+  border: 4px solid var(--critical);
+  border-radius: 24px;
+  background: var(--critical);
+  color: #ffffff;
+  font-size: 4rem;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+.sos-button:active {
+  transform: scale(0.97);
+}
+.sos-panel {
+  border: 3px solid var(--critical);
+  border-radius: 16px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.sos-title {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 0;
+}
+.sos-contact-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+.sos-contact-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  border-radius: 14px;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 0.5rem 1rem;
+}
+.sos-call {
+  background: var(--critical);
+  color: #ffffff;
+}
+.sos-sms {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 2px solid var(--border);
+  flex: 0 0 auto;
+  min-width: 110px;
+}
+.sos-remove {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 48px;
+  min-height: 48px;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+.sos-input {
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 1rem;
+  min-height: 48px;
+}
