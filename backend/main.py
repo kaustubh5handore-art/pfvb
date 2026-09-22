@@ -28,7 +28,7 @@ from slowapi.errors import RateLimitExceeded  # noqa: E402
 from slowapi.middleware import SlowAPIMiddleware  # noqa: E402
 
 from middleware.security import get_allowed_origins, limiter  # noqa: E402
-from routers import analytics, navigate, tts, ask, document, grievance, whatsapp, guide  # noqa: E402
+from routers import analytics, navigate, tts, ask, document, grievance, whatsapp, guide, identify  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(grievance.router)
     app.include_router(whatsapp.router)
     app.include_router(guide.router)
+    app.include_router(identify.router)
 
     @app.get("/api/health")
     async def health() -> dict:

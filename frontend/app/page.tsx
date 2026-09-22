@@ -94,6 +94,9 @@ export default function LandingPage() {
           <a href="#how" className="nav-link">
             How it works
           </a>
+          <Link href="/assist" className="nav-link">
+            Assistive tools
+          </Link>
           <Link href="/guide" className="nav-link">
             Guide
           </Link>
@@ -190,6 +193,33 @@ export default function LandingPage() {
               <p>{feature.body}</p>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section className="features" aria-label="New assistive tools">
+        <h2 className="section-title">New: serving more communities</h2>
+        <div className="features-grid">
+          <article className="feature-card">
+            <IconEye />
+            <h3>For Deaf users too</h3>
+            <p>Live captions turn conversations into on-screen text, and sound alerts turn doorbells, alarms, and shouts into big visual banners and vibration — running fully on-device.</p>
+            <div className="cta-row" style={{ gap: "0.5rem", marginTop: "0.5rem" }}>
+              <Link href="/captions" className="nav-link" style={{ paddingLeft: 0 }}>Live captions →</Link>
+              <Link href="/sound" className="nav-link" style={{ paddingLeft: 0 }}>Sound alerts →</Link>
+            </div>
+          </article>
+          <article className="feature-card">
+            <IconPhone />
+            <h3>Read money by photo</h3>
+            <p>Photograph an Indian banknote and PFVB speaks the denomination — it never guesses when the photo is unclear.</p>
+            <Link href="/money" className="nav-link" style={{ paddingLeft: 0 }}>Currency reader →</Link>
+          </article>
+          <article className="feature-card">
+            <IconLanguages />
+            <h3>Every tool in one place</h3>
+            <p>See all of PFVB's assistive tools mapped to the real problems they solve, for blind, Deaf, and everyone.</p>
+            <Link href="/assist" className="nav-link" style={{ paddingLeft: 0 }}>Browse tools →</Link>
+          </article>
         </div>
       </section>
 

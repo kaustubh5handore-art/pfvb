@@ -1,0 +1,161 @@
+import Link from "next/link";
+
+/**
+ * /assist — the assistive-tools directory: every PFVB capability mapped to
+ * the real-world problem it solves, grouped by who it serves. Static page,
+ * no client state — it's a router table for users, judges, and teammates.
+ */
+
+function Card({
+  href,
+  title,
+  problem,
+  body,
+  live,
+}: {
+  href: string;
+  title: string;
+  problem: string;
+  body: string;
+  live: boolean;
+}) {
+  return (
+    <Link href={href} className="assist-card">
+      <span className={`assist-status ${live ? "assist-live" : "assist-soon"}`}>
+        {live ? "Live" : "Coming soon"}
+      </span>
+      <h3>{title}</h3>
+      <p className="assist-problem">Solves: {problem}</p>
+      <p>{body}</p>
+    </Link>
+  );
+}
+
+const FOR_BLIND = [
+  {
+    href: "/navigate",
+    title: "Walk safely",
+    problem: "detecting obstacles while walking",
+    body: "Camera watches the path ahead; dangers are spoken instantly in your language, with a fast local motion pre-alert.",
+    live: true,
+  },
+  {
+    href: "/money",
+    title: "Read currency",
+    problem: "identifying banknotes",
+    body: "Photograph an Indian note; PFVB speaks the denomination and one identifying detail. Never guesses when unsure.",
+    live: true,
+  },
+  {
+    href: "/document",
+    title: "Read documents",
+    problem: "reading printed text",
+    body: "Photograph any card, letter, or notice; hear what it is and what to do next, read aloud.",
+    live: true,
+  },
+  {
+    href: "/guide",
+    title: "Government services, step by step",
+    problem: "following step-by-step instructions online",
+    body: "Guided playbooks for Aadhaar, ration card, MGNREGA and more — show PFVB the portal screen and it tells you where you are and what to enter.",
+    live: true,
+  },
+  {
+    href: "/ask",
+    title: "Ask anything",
+    problem: "understanding complex written information",
+    body: "Speak a question about any government process; get a plain-language spoken answer.",
+    live: true,
+  },
+  {
+    href: "/navigate",
+    title: "Hands-free control",
+    problem: "controlling the phone while walking",
+    body: 'Say "Pathfinder, repeat / stop / start / home" — no tapping needed while cane in one hand, phone in the other.',
+    live: true,
+  },
+];
+
+const FOR_DEAF = [
+  {
+    href: "/captions",
+    title: "Live captions",
+    problem: "understanding spoken conversations",
+    body: "Real-time speech-to-text captions on screen — words appear while the person is still speaking.",
+    live: true,
+  },
+  {
+    href: "/sound",
+    title: "Sound alerts",
+    problem: "missing alarms, doorbells, or important sounds",
+    body: "The mic watches for loud or sustained sounds and turns them into a big visual banner and vibration. Runs fully on-device.",
+    live: true,
+  },
+];
+
+const FOR_EVERYONE = [
+  {
+    href: "/grievance",
+    title: "File complaints",
+    problem: "reporting accessibility and service problems",
+    body: "Speak your problem in your own words; PFVB formats it into a formal complaint ready for CPGRAMS.",
+    live: true,
+  },
+  {
+    href: "/impact",
+    title: "Transparent impact",
+    problem: "trust and accountability",
+    body: "Live usage dashboard: sessions, cues spoken, languages used, response times.",
+    live: true,
+  },
+];
+
+export default function AssistPage() {
+  return (
+    <main className="landing-page">
+      <header className="landing-header">
+        <Link href="/" className="back-link" aria-label="Go back to home page">
+          ← Home
+        </Link>
+        <h1 className="navigate-title">Assistive tools</h1>
+      </header>
+
+      <section className="features" aria-labelledby="deaf-title">
+        <h2 id="deaf-title" className="section-title">
+          For Deaf &amp; hard-of-hearing users
+        </h2>
+        <p className="vb-hint">
+          New in PFVB — the same app now serves the Deaf community, not only
+          blind users.
+        </p>
+        <div className="features-grid">
+          {FOR_DEAF.map((f) => (
+            <Card key={f.title} {...f} href={f.href} live={f.live} />
+          ))}
+        </div>
+      </section>
+
+      <section className="features" aria-labelledby="blind-title">
+        <h2 id="blind-title" className="section-title">
+          For blind &amp; low-vision users
+        </h2>
+        <div className="features-grid">
+          {FOR_BLIND.map((f) => (
+            <Card key={f.title} {...f} href={f.href} live={f.live} />
+          ))}
+        </div>
+      </section>
+
+      <section className="features" aria-labelledby="everyone-title">
+        <h2 id="everyone-title" className="section-title">
+          For everyone
+        </h2>
+        <div className="features-grid">
+          {FOR_EVERYONE.map((f) => (
+            <Card key={f.title} {...f} href={f.href} live={f.live} />
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}

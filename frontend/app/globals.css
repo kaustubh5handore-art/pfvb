@@ -1355,3 +1355,94 @@ html[data-textsize="xl"] .settings-toggle {
   display: block;
   margin-bottom: 0.6rem;
 }
+
+/* ===== Sound Alerts (/sound) ===== */
+.sound-meter {
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  margin-top: 1rem;
+}
+.sound-meter-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--accent-deep);
+  transition: width 0.1s linear;
+}
+
+/* ===== Live Captions (/captions) ===== */
+.caption-box {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: #0a0a0a;
+  border-radius: 12px;
+  min-height: 140px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.caption-line {
+  color: #ffffff;
+  margin: 0 0 0.5rem;
+  line-height: 1.4;
+  font-weight: 500;
+}
+.caption-large {
+  font-size: 1.5rem;
+}
+.caption-xl {
+  font-size: 2rem;
+}
+.caption-interim {
+  opacity: 0.65;
+}
+
+/* ===== Assist hub (/assist) ===== */
+.assist-card {
+  position: relative;
+  display: block;
+  text-align: left;
+  text-decoration: none;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+.assist-card:hover,
+.assist-card:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.assist-card h3 {
+  font-size: 1.05rem;
+  margin: 0.75rem 0 0.35rem;
+}
+.assist-card .assist-problem {
+  font-size: 0.8rem;
+  color: var(--text-tertiary);
+  margin: 0 0 0.5rem;
+}
+.assist-card p {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0;
+}
+.assist-status {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 9999px;
+  padding: 0.15rem 0.6rem;
+}
+.assist-live {
+  background: rgba(0, 212, 164, 0.15);
+  color: var(--accent-deep);
+}
+.assist-soon {
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  border: 1px solid var(--border);
+}
