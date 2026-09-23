@@ -95,6 +95,20 @@ const FOR_DEAF = [
 
 const FOR_EVERYONE = [
   {
+    href: "/access",
+    title: "Access Mode (front door)",
+    problem: "using the app at all without sight",
+    body: "The app speaks the menu, you say where to go. Face-unlock keeps voice control with the owner. Vibration language for DeafBlind users.",
+    live: true,
+  },
+  {
+    href: "/transport",
+    title: "Transport hub",
+    problem: "booking trains, buses and cabs accessibly",
+    body: "Divyangjan quota and concession steps for IRCTC, state buses, Uber/Ola pickup deep links, metro accessibility — spoken and guided.",
+    live: true,
+  },
+  {
     href: "/sos",
     title: "Emergency help (SOS)",
     problem: "requesting help during emergencies",

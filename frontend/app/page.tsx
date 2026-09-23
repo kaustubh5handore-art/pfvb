@@ -94,6 +94,9 @@ export default function LandingPage() {
           <a href="#how" className="nav-link">
             How it works
           </a>
+          <Link href="/access" className="nav-link" style={{ fontWeight: 600 }}>
+            Access Mode
+          </Link>
           <Link href="/assist" className="nav-link">
             Assistive tools
           </Link>
@@ -165,6 +168,18 @@ export default function LandingPage() {
           </div>
         ))}
       </section>
+
+      {/* Blind user's front door — first thing a helper taps after opening
+          the app. Leads to the voice menu, visual menu, vibration language. */}
+      <Link href="/access" className="access-banner" aria-label="Open Access Mode — voice menu for blind users, visual menu, vibration language">
+        <span className="access-banner-title">🔊 Access Mode</span>
+        <span className="access-banner-sub">
+          Blind? The app speaks the menu — just say where to go. Deaf? Big
+          visual buttons. DeafBlind? Vibration language. Owner face-unlock
+          keeps voice control yours alone.
+        </span>
+        <span className="access-banner-cta">Open Access Mode →</span>
+      </Link>
 
       <section id="how" className="steps" aria-labelledby="how-title">
         <h2 id="how-title" className="section-title">

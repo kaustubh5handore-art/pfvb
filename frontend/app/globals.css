@@ -1524,3 +1524,114 @@ html[data-textsize="xl"] .settings-toggle {
   font-size: 1rem;
   min-height: 48px;
 }
+
+/* ===== Access Mode (/access) ===== */
+.access-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  border-radius: 16px;
+  padding: 1.5rem;
+  margin: 1rem 0 2rem;
+  text-decoration: none;
+  min-height: 88px;
+}
+.access-banner:hover .access-banner-cta,
+.access-banner:focus-visible .access-banner-cta {
+  text-decoration: underline;
+}
+.access-banner-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.access-banner-sub {
+  color: #b3b3b3;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.access-banner-cta {
+  margin-top: 0.5rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.access-start {
+  width: 100%;
+  min-height: 120px;
+  border-radius: 16px;
+  border: none;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 1.6rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.access-start:disabled {
+  background: var(--border);
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+.access-camera {
+  max-width: 320px;
+  border-radius: 50% / 40%;
+  object-fit: cover;
+}
+.access-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.access-menu-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 104px;
+  justify-content: center;
+  background: var(--bg-secondary);
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  padding: 0.75rem;
+}
+.access-menu-btn:hover,
+.access-menu-btn:focus-visible {
+  border-color: var(--accent);
+}
+.access-menu-num {
+  width: 2rem;
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+/* ===== Transport (/transport) ===== */
+.transport-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+.transport-detail {
+  grid-column: 1 / -1;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  margin-top: -0.4rem;
+}
+.transport-open-btn {
+  display: inline-flex;
+  margin-top: 0.75rem;
+  text-decoration: none;
+}
