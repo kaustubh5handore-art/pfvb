@@ -1,11 +1,16 @@
 """POST /api/grievance — spoken complaint in, formal CPGRAMS-ready complaint out.
 
-Also GET /api/grievance/history — past complaints for a user, so a filed
+Also POST /api/grievance/history — past complaints for a user, so a filed
 grievance survives a page refresh (web) or is retrievable later (WhatsApp).
+
+History is a POST by security design: the session identifier is a bearer
+credential, and GET would place it in the URL/query string where it leaks
+into access logs and proxies. The body-borne UUID is strictly validated.
 """
 
 import json
 import logging
+import uuid
 
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -106,11 +111,26 @@ async def file_grievance(request: Request, body: GrievanceRequest) -> GrievanceR
     )
 
 
-@router.get("/history", response_model=list[GrievanceHistoryItem])
+class HistoryRequest(BaseModel):
+    """Body for POST /history — the session credential travels in the body,
+    never in the URL (access logs and proxies would otherwise record it)."""
+
+    session_id: str = Field(..., min_length=1, max_length=200)
+
+    @field_validator("session_id")
+    @classmethod
+    def session_id_is_uuid(cls, v: str) -> str:
+        try:
+            return str(uuid.UUID(v))
+        except ValueError as exc:
+            raise ValueError("session_id must be a valid UUID") from exc
+
+
+@router.post("/history", response_model=list[GrievanceHistoryItem])
 @limiter.limit("30/minute")
-async def grievance_history(request: Request, session_id: str) -> list[GrievanceHistoryItem]:
+async def grievance_history(request: Request, body: HistoryRequest) -> list[GrievanceHistoryItem]:
     try:
-        records = await db.get_grievance_history(session_id)
+        records = await db.get_grievance_history(body.session_id)
     except Exception as exc:  # noqa: BLE001 — Supabase not configured shouldn't 500 the page
         logger.warning("grievance history unavailable: %s", exc)
         return []

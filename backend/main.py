@@ -50,7 +50,10 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=get_allowed_origins(),
-        allow_credentials=True,
+        # No credentials=True: the app uses no cookies and no browser-held
+        # bearer tokens, so credentialed cross-origin requests are never
+        # legitimate. Keeping the exact-origin allow-list (never "*").
+        allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "Authorization"],
     )

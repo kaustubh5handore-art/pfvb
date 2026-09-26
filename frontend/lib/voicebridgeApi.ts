@@ -75,10 +75,14 @@ export async function fileGrievance(
 }
 
 export async function getGrievanceHistory(session_id: string): Promise<GrievanceHistoryItem[]> {
-  const response = await fetch(
-    `${BACKEND_URL}/api/grievance/history?session_id=${encodeURIComponent(session_id)}`,
-    { signal: AbortSignal.timeout(10000) }
-  );
+  // POST by security design: the session credential must not travel in the
+  // URL, where access logs and proxies would record it.
+  const response = await fetch(`${BACKEND_URL}/api/grievance/history`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id }),
+    signal: AbortSignal.timeout(10000),
+  });
   return handle<GrievanceHistoryItem[]>(response);
 }
 
