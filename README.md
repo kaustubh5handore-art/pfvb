@@ -23,8 +23,51 @@ PFVB combines two products into one app:
   next. Sensitive actions — OTPs, passwords, PINs, document uploads — are
   never taken by PFVB: the user types/uploads personally, with an explicit
   confirmation gate before submitting.
+- **Assistive suite** (for Deaf users and daily life): live speech-to-text
+  captions, on-device sound alerts (loud sounds → visual banner +
+  vibration, no AI, no cloud), currency reader (photo → spoken
+  denomination, never guesses), text simplifier, voice reminders, SOS
+  panel with emergency contacts, jobs & freelance directory, lost-phone
+  finder with an app-wide "if found, tap to call" banner, weather, and
+  accessible transport/jobs hubs.
+- **Access Mode** (the blind user's front door): the app *speaks the
+  menu*, you *say* where to go (English or Hindi keywords). Owner
+  face-unlock keeps voice commands personal. A vibration language
+  (counted menu pulses, distinct confirm/warning/danger patterns) serves
+  DeafBlind users. Deaf users get the same menu as huge visual buttons.
+- **Guided Journey**: PFVB plans a real route (OSRM/OpenStreetMap),
+  announces distance and time, then guides turn-by-turn by voice +
+  vibration — with GPS progress tracking — until arrival is detected and
+  celebrated. Alert delivery everywhere adapts to the user's mode
+  (blind / deaf / deafblind / motor): voice, ring, vibration, screen
+  flash — their choice, tested live in the app.
 
 No GPS. No wearable. No white cane upgrade. Just a browser (or WhatsApp).
+
+## Every route — the problem → solution map
+
+| Route | Solves (from the 20 real disability problems) | Serves |
+|---|---|---|
+| `/navigate` | #1 obstacle detection, #3 scene description, #12 voice control ("Pathfinder, stop/repeat…") | Blind |
+| `/journey` | #6 navigating unfamiliar places — guided turn-by-turn **until arrival** | Blind, motor |
+| `/travel` | #6 Google Maps deep links + nearby accessible places | All |
+| `/money` | #5 identifying currency | Blind |
+| `/document` | #2 reading printed text | Blind |
+| `/captions` | #9 understanding speech | Deaf |
+| `/sound` | #10 missing alarms/doorbells | Deaf, DeafBlind |
+| `/guide` | #18 step-by-step instructions (govt processes) | Blind, cognitive |
+| `/ask` | #16 complex information | Blind, cognitive |
+| `/simplify` | #16 simplifying dense text | Cognitive |
+| `/reminders` | #17 remembering tasks/medicine | Cognitive, elderly |
+| `/sos` | #14 emergency help | All |
+| `/jobs` | work & earning (jobs, freelance, schemes) | All |
+| `/transport` | accessible train/bus/cab/metro booking guidance | All |
+| `/lost` | lost phone: find-my-device + "if found" banner | All |
+| `/weather` | knowing conditions before going out | Blind, Deaf |
+| `/access` | #15 the app itself usable without sight/hearing | Blind, Deaf, DeafBlind |
+| `/modes` | alert channels matched to the body (eye/ear/hand) | All |
+| `/grievance` | #20 reporting accessibility problems (CPGRAMS) | All |
+| `/impact` | transparency dashboard | All |
 
 ## Screenshots
 
@@ -103,6 +146,8 @@ to Gemini for the single analysis pass (same free-tier caveat as below).
 | AI | Google Gemini, free tier (`gemini-3.5-flash-lite`) — vision for Navigate + Document Reader; text for Ask/Grievance/safety layers |
 | Messaging | Twilio WhatsApp |
 | Database | Supabase (PostgreSQL) — sessions/events, users, grievances |
+| Routing (Guided Journey) | OSRM + Nominatim (OpenStreetMap, free, key-less) |
+| Weather | Open-Meteo (free, no account) |
 | Cache | Redis (with in-memory fallback) |
 | Deploy | Frontend → Vercel · Backend → Railway · DB → Supabase |
 
