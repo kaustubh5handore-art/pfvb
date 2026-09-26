@@ -2,6 +2,47 @@
 
 **Real-time AI navigation, plus spoken help with government processes, for Indians.**
 
+## What is PFVB? (plain language)
+
+PFVB is a free web app that turns any phone or laptop into a personal
+assistant for people with disabilities — no extra hardware, no wearable,
+nothing to buy. A **blind** person opens PFVB and the app *talks*: it warns
+them about obstacles ahead, reads their documents and banknotes aloud, and
+guides them turn-by-turn to any destination. A **Deaf** person sees their
+conversations appear as live captions, and feels their phone vibrate when a
+loud sound happens nearby. Someone who is **DeafBlind** gets a vibration
+language — counted pulses and distinct patterns they can feel. Everyone gets
+plain-language help with government services (Aadhaar, ration card,
+pensions), emergency SOS, transport, weather, and job guidance — in Hindi,
+Marathi, Tamil, or English.
+
+Everything runs in the browser: install nothing, just open the link. Where
+AI is used (vision, Q&A), it uses a free-tier cloud model; where speed or
+privacy matters (obstacle pre-alert, sound alerts, wake-word commands), the
+intelligence is **our own code running on the device** — no cloud, no cost,
+works instantly.
+
+**Who it serves:** blind & low-vision · Deaf & hard-of-hearing · DeafBlind ·
+motor-impaired · cognitive disabilities · elderly users.
+
+## Judge demo — 5 minutes
+
+1. **Access Mode** (`/access`): verify the owner's face → the app *speaks
+   the menu* → say "navigate" → it routes you. Feel the vibration language
+   with the "Feel it" buttons.
+2. **Walk safely** (`/navigate`): point the camera — obstacles are spoken
+   ("RUKO!…"), a fast local motion pre-alert fires on sudden movement, and
+   "Pathfinder, stop" pauses everything hands-free. Watch the HUD chip: Gemini
+   latency **and** the live motion score — two independent detection systems.
+3. **Guided Journey** (`/journey`): say a destination → PFVB plans a real
+   route, speaks the distance and every turn until arrival.
+4. **Deaf features** (`/captions`, `/sound`): speak — words appear as live
+   captions; clap — a big banner + vibration fires.
+5. **Daily life** (`/money` with any ₹ note · `/simplify` with any
+   government letter · `/sos` · `/guide`): photo → spoken denomination;
+   dense text → simple language; one tap → emergency contacts.
+6. **Impact** (`/impact`): live, real analytics from the running backend.
+
 PFVB combines two products into one app:
 
 - **PathFinder** (original): 6 crore visually impaired Indians cannot walk
