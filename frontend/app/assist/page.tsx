@@ -95,6 +95,41 @@ const FOR_DEAF = [
 
 const FOR_EVERYONE = [
   {
+    href: "/travel",
+    title: "Navigate with Google Maps",
+    problem: "navigating unfamiliar places",
+    body: "Say or type the destination; PFVB opens Google Maps with directions set — walking, vehicle or public transport, spoken turn-by-turn.",
+    live: true,
+  },
+  {
+    href: "/weather",
+    title: "Weather",
+    problem: "knowing today's conditions before going out",
+    body: "Spoken and visual weather at your location with practical advice — umbrella, heat, storms. Free Open-Meteo data.",
+    live: true,
+  },
+  {
+    href: "/modes",
+    title: "My mode (eye / ear / hand)",
+    problem: "alerts that don't match the user's body",
+    body: "Blind, Deaf, DeafBlind or motor profile — every alert in the app then arrives as voice, ring, vibration, or screen flash, your choice, tested live.",
+    live: true,
+  },
+  {
+    href: "/jobs",
+    title: "Jobs & freelance",
+    problem: "finding work for persons with disabilities",
+    body: "Government schemes (NHFDC), inclusive portals, freelance-from-home — guided steps spoken aloud, official sites one tap away.",
+    live: true,
+  },
+  {
+    href: "/lost",
+    title: "Lost phone",
+    problem: "finding a lost phone or getting it returned",
+    body: "Find My Device links that ring a silent phone, plus an \"if found, tap to call\" banner shown app-wide with the owner's contact.",
+    live: true,
+  },
+  {
     href: "/access",
     title: "Access Mode (front door)",
     problem: "using the app at all without sight",
@@ -183,7 +218,7 @@ export default function AssistPage() {
 
       <section className="features" aria-labelledby="everyone-title">
         <h2 id="everyone-title" className="section-title">
-          For everyone
+          Daily life &amp; work
         </h2>
         <div className="features-grid">
           {FOR_EVERYONE.map((f) => (

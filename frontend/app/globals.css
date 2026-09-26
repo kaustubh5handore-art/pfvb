@@ -1635,3 +1635,82 @@ html[data-textsize="xl"] .settings-toggle {
   margin-top: 0.75rem;
   text-decoration: none;
 }
+
+/* ===== Weather (/weather) ===== */
+.weather-card {
+  margin-top: 1rem;
+  padding: 1.5rem;
+  border-radius: 16px;
+  background: var(--bg-secondary);
+  text-align: center;
+}
+.weather-temp {
+  font-size: 3.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+.weather-main {
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin: 0.25rem 0;
+}
+.weather-detail {
+  color: var(--text-secondary);
+  margin: 0.25rem 0;
+}
+.weather-advice {
+  margin: 0.5rem 0 0;
+  font-weight: 500;
+}
+
+/* ===== Found banner (lost phone) ===== */
+.found-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: var(--primary);
+  color: var(--on-primary);
+  padding: 0.6rem 1rem;
+  font-size: 0.92rem;
+}
+.found-banner-text {
+  flex: 1;
+  min-width: 200px;
+}
+.found-banner-call {
+  background: var(--accent);
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 9999px;
+  padding: 0.45rem 1rem;
+  white-space: nowrap;
+}
+.found-banner-close {
+  background: transparent;
+  border: none;
+  color: var(--on-primary);
+  font-size: 1rem;
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* ===== Modes (/modes) ===== */
+.modes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.mode-selected {
+  border-color: var(--accent) !important;
+  box-shadow: var(--shadow-mint);
+}

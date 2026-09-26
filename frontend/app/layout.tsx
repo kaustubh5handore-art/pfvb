@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { GeistMono } from "geist/font/mono";
+import FoundBanner from "@/components/FoundBanner";
 import "./globals.css";
 
 // Mintlify-style pairing, self-hosted at build time (no runtime CDN):
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        <FoundBanner />
         {children}
         {/* Register the offline service worker (production builds only). */}
         <script
