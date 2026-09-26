@@ -6,6 +6,12 @@ grievance survives a page refresh (web) or is retrievable later (WhatsApp).
 History is a POST by security design: the session identifier is a bearer
 credential, and GET would place it in the URL/query string where it leaks
 into access logs and proxies. The body-borne UUID is strictly validated.
+
+Phase B: both endpoints require the full session credential — session_id
+PLUS the server-issued session_secret (verified against a stored digest;
+see services/session_credentials.py). A leaked session_id alone grants
+nothing, and every auth failure answers 401 with one generic message so
+session existence is never revealed.
 """
 
 import json
@@ -18,10 +24,36 @@ from pydantic import BaseModel, Field, field_validator
 from middleware.security import limiter
 from services import gemini_text, db
 from services.gemini_text import QuotaExceededError
+from services.session_credentials import verify_session_secret
 
 logger = logging.getLogger("pathfinder.grievance")
 
 router = APIRouter(prefix="/api/grievance", tags=["grievance"])
+
+# Session credential (Phase B): every grievance request must present the
+# session_id AND the server-issued session_secret. A leaked session_id
+# alone grants nothing. The verification helpers below answer 401 with one
+# generic message for every failure mode — the response must never reveal
+# whether a session_id exists. The secret travels in the POST body only;
+# it is never logged, never echoed in errors, and never returned.
+
+
+async def _verified_user_id(session_id: str, session_secret: str) -> str:
+    """Return the pfvb_users.id for a valid (session_id, session_secret)
+    pair, or raise 401. Database outages raise 503 so they can never be
+    mistaken for an authentication result."""
+    try:
+        credential = await db.get_user_credential(session_id)
+    except Exception as exc:  # noqa: BLE001 — infra failure ≠ auth failure
+        logger.warning("session credential lookup unavailable: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503, detail="Session service temporarily unavailable."
+        ) from exc
+    if not credential or not verify_session_secret(
+        session_secret, credential.get("session_secret_hash")
+    ):
+        raise HTTPException(status_code=401, detail="Invalid session credentials.")
+    return credential["id"]
 
 GRIEVANCE_SYSTEM_PROMPT = """You convert a spoken, unstructured complaint into a formal complaint \
 suitable for submission to CPGRAMS (India's Centralized Public Grievance Redress and Monitoring \
@@ -46,8 +78,11 @@ class GrievanceRequest(BaseModel):
     spoken_complaint: str = Field(..., min_length=1, max_length=4000)
     language: str = Field(default="en", max_length=10)
     # Web app sends a random id it generates and stores in the browser
-    # (see frontend/lib/api.ts getSessionId()). WhatsApp uses the phone number.
+    # (see frontend/lib/voicebridgeApi.ts). WhatsApp uses the phone number.
     session_id: str = Field(..., min_length=1, max_length=200)
+    # Phase B: server-issued session secret — verified against the stored
+    # digest before any processing. Body-only; never logged, never echoed.
+    session_secret: str = Field(..., min_length=20, max_length=128)
 
     @field_validator("spoken_complaint")
     @classmethod
@@ -87,13 +122,15 @@ def generate_grievance_fields(spoken_complaint: str, language: str) -> dict:
 @router.post("", response_model=GrievanceResponse)
 @limiter.limit("10/minute")
 async def file_grievance(request: Request, body: GrievanceRequest) -> GrievanceResponse:
+    # Phase B: verify the session credential BEFORE calling Gemini so bad
+    # credentials never burn quota. user_id comes from the verified row.
+    user_id = await _verified_user_id(body.session_id, body.session_secret)
     try:
         fields = generate_grievance_fields(body.spoken_complaint, body.language)
     except QuotaExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     try:
-        user = await db.get_or_create_user(identifier=body.session_id, channel="web")
-        record = await db.save_grievance(user["id"], fields)
+        record = await db.save_grievance(user_id, fields)
     except Exception as exc:  # noqa: BLE001 — a Supabase failure must not be a raw 500
         logger.error("grievance save failed: %s", exc)
         raise HTTPException(
@@ -113,9 +150,12 @@ async def file_grievance(request: Request, body: GrievanceRequest) -> GrievanceR
 
 class HistoryRequest(BaseModel):
     """Body for POST /history — the session credential travels in the body,
-    never in the URL (access logs and proxies would otherwise record it)."""
+    never in the URL (access logs and proxies would otherwise record it).
+    Phase B: both halves of the credential are required; a valid session_id
+    with a missing or wrong secret is rejected with 401."""
 
     session_id: str = Field(..., min_length=1, max_length=200)
+    session_secret: str = Field(..., min_length=20, max_length=128)
 
     @field_validator("session_id")
     @classmethod
@@ -129,8 +169,9 @@ class HistoryRequest(BaseModel):
 @router.post("/history", response_model=list[GrievanceHistoryItem])
 @limiter.limit("30/minute")
 async def grievance_history(request: Request, body: HistoryRequest) -> list[GrievanceHistoryItem]:
+    user_id = await _verified_user_id(body.session_id, body.session_secret)
     try:
-        records = await db.get_grievance_history(body.session_id)
+        records = await db.get_grievances_for_user(user_id)
     except Exception as exc:  # noqa: BLE001 — Supabase not configured shouldn't 500 the page
         logger.warning("grievance history unavailable: %s", exc)
         return []

@@ -140,6 +140,59 @@ async def set_user_language(user_id: str, language: str) -> None:
     client.table("pfvb_users").update({"language": language}).eq("id", user_id).execute()
 
 
+async def create_web_session(identifier: str, secret_hash: str, default_language: str = "hi") -> bool:
+    """Create the pfvb_users row for a FRESH web session together with its
+    session-secret digest (Phase B). Returns False when a row for this
+    identifier already exists — secrets are never issued or re-issued for
+    an existing session, so the caller answers 409.
+
+    Check-then-insert per the ensure_session pattern; the tiny first-call
+    race window just makes the loser's init answer 409.
+    """
+    client = _get_client()
+    existing = client.table("pfvb_users").select("id").eq("identifier", identifier).limit(1).execute()
+    if existing.data:
+        return False
+    client.table("pfvb_users").insert(
+        {
+            "identifier": identifier,
+            "channel": "web",
+            "language": default_language,
+            "session_secret_hash": secret_hash,
+        }
+    ).execute()
+    return True
+
+
+async def get_user_credential(identifier: str) -> dict | None:
+    """Fetch the credential row for a web session: its user id and the
+    stored secret digest (None for WhatsApp rows and legacy web rows
+    created before Phase B — neither can pass secret verification)."""
+    client = _get_client()
+    rows = (
+        client.table("pfvb_users")
+        .select("id,session_secret_hash")
+        .eq("identifier", identifier)
+        .limit(1)
+        .execute()
+    )
+    return rows.data[0] if rows.data else None
+
+
+async def get_grievances_for_user(user_id: str) -> list[dict]:
+    """Grievances belonging to an ALREADY-VERIFIED user row. Callers must
+    have verified the session secret first (see session_credentials)."""
+    client = _get_client()
+    records = (
+        client.table("pfvb_grievances")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return records.data or []
+
+
 async def save_grievance(user_id: str, fields: dict) -> dict:
     client = _get_client()
     inserted = client.table("pfvb_grievances").insert(
@@ -153,19 +206,3 @@ async def save_grievance(user_id: str, fields: dict) -> dict:
         }
     ).execute()
     return inserted.data[0]
-
-
-async def get_grievance_history(identifier: str) -> list[dict]:
-    client = _get_client()
-    user_row = client.table("pfvb_users").select("id").eq("identifier", identifier).limit(1).execute()
-    if not user_row.data:
-        return []
-    user_id = user_row.data[0]["id"]
-    records = (
-        client.table("pfvb_grievances")
-        .select("*")
-        .eq("user_id", user_id)
-        .order("created_at", desc=True)
-        .execute()
-    )
-    return records.data or []

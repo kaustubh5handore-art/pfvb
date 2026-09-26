@@ -7,17 +7,19 @@
 """
 
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from main import app
 from middleware.security import get_rate_limit_identity, limiter
+from services.session_credentials import hash_session_secret
 
 client = TestClient(app)
 
 KNOWN_SESSION = "d3acc704-b582-4806-b58d-14bafb6badbc"  # from the C-1 verification
 FOREIGN_SESSION = "b2c3d4e5-1111-4222-8333-aeaeaeaeaeae"
+TEST_SECRET = "phase-a-test-secret-value-0123456789abcdef"
 
 
 def test_history_is_post_only_get_rejected():
@@ -26,12 +28,15 @@ def test_history_is_post_only_get_rejected():
     assert resp.status_code == 405
 
 
-def test_history_post_returns_isolation_shape():
-    """POST with a UUID body works end-to-end; foreign/unknown sessions see []."""
-    resp = client.post("/api/grievance/history", json={"session_id": FOREIGN_SESSION})
-    assert resp.status_code == 200
-    # Supabase may be unreachable in tests — the endpoint degrades to [].
-    assert resp.json() in ([], None) or isinstance(resp.json(), list)
+def test_history_unknown_session_rejected_not_empty_success():
+    """Phase B: an unknown (or foreign) session is auth-rejected, never
+    answered with a success-shaped empty list."""
+    with patch("services.db.get_user_credential", new=AsyncMock(return_value=None)):
+        resp = client.post(
+            "/api/grievance/history",
+            json={"session_id": FOREIGN_SESSION, "session_secret": TEST_SECRET},
+        )
+    assert resp.status_code == 401
 
 
 def test_history_malformed_uuid_rejected():
@@ -47,11 +52,16 @@ def test_history_missing_session_rejected():
 
 def test_history_normalised_uuid_accepted():
     """Uppercase/braced variants normalise through the same uuid.UUID parse
-    used by navigate — strict format, tolerant of case."""
-    resp = client.post(
-        "/api/grievance/history",
-        json={"session_id": KNOWN_SESSION.upper()},
-    )
+    used by navigate — strict format, tolerant of case. (Phase B: the secret
+    must match the digest stored for the normalised id.)"""
+    with patch(
+        "services.db.get_user_credential",
+        new=AsyncMock(return_value={"id": "u1", "session_secret_hash": hash_session_secret(TEST_SECRET)}),
+    ), patch("services.db.get_grievances_for_user", new=AsyncMock(return_value=[])):
+        resp = client.post(
+            "/api/grievance/history",
+            json={"session_id": KNOWN_SESSION.upper(), "session_secret": TEST_SECRET},
+        )
     assert resp.status_code == 200
 
 
@@ -98,9 +108,14 @@ def test_limiter_is_wired_to_the_identity_helper():
 def test_rate_limit_still_enforced_on_history():
     """Behavioural proof the limiter survived the endpoint rewrite: the
     30/minute bucket must eventually answer 429. (31 rapid calls from one
-    client IP — the test client's shared identity.)"""
-    statuses = [
-        client.post("/api/grievance/history", json={"session_id": FOREIGN_SESSION}).status_code
-        for _ in range(31)
-    ]
+    client identity — the test client's shared identity. Credential lookup
+    is faked to None so every request 401s fast; the limiter counts them.)"""
+    with patch("services.db.get_user_credential", new=AsyncMock(return_value=None)):
+        statuses = [
+            client.post(
+                "/api/grievance/history",
+                json={"session_id": FOREIGN_SESSION, "session_secret": TEST_SECRET},
+            ).status_code
+            for _ in range(31)
+        ]
     assert 429 in statuses, f"expected a rate-limited response, got: {statuses}"

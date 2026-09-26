@@ -63,36 +63,125 @@ export async function readDocument(file: File, language: string): Promise<Docume
 export async function fileGrievance(
   spoken_complaint: string,
   language: string,
-  session_id: string
+  credentials: SessionCredentials
 ): Promise<GrievanceResponse> {
   const response = await fetch(`${BACKEND_URL}/api/grievance`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ spoken_complaint, language, session_id }),
+    body: JSON.stringify({
+      spoken_complaint,
+      language,
+      session_id: credentials.sessionId,
+      session_secret: credentials.sessionSecret,
+    }),
     signal: AbortSignal.timeout(45000),
   });
   return handle<GrievanceResponse>(response);
 }
 
-export async function getGrievanceHistory(session_id: string): Promise<GrievanceHistoryItem[]> {
+export async function getGrievanceHistory(
+  credentials: SessionCredentials
+): Promise<GrievanceHistoryItem[]> {
   // POST by security design: the session credential must not travel in the
-  // URL, where access logs and proxies would record it.
+  // URL, where access logs and proxies would record it. Phase B adds the
+  // server-issued session_secret to the body — a leaked session_id alone
+  // no longer grants access to a session's history.
   const response = await fetch(`${BACKEND_URL}/api/grievance/history`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id }),
+    body: JSON.stringify({
+      session_id: credentials.sessionId,
+      session_secret: credentials.sessionSecret,
+    }),
     signal: AbortSignal.timeout(10000),
   });
   return handle<GrievanceHistoryItem[]>(response);
 }
 
-/** Stable per-browser session id, shared across VoiceBridge features. */
-export function getVoiceBridgeSessionId(): string {
-  if (typeof window === "undefined") return "";
-  let id = window.localStorage.getItem("voicebridge_session_id");
-  if (!id) {
-    id = crypto.randomUUID();
-    window.localStorage.setItem("voicebridge_session_id", id);
+// ---------------------------------------------------------------------------
+// Session credential (Phase B)
+// ---------------------------------------------------------------------------
+//
+// The credential is a PAIR stored as one JSON blob in localStorage:
+//   sessionId     client-generated UUID, identifier only
+//   sessionSecret SERVER-generated 256-bit token, delivered exactly once by
+//                 POST /api/session/init; the backend keeps only a one-way
+//                 digest, so a leaked sessionId alone grants nothing.
+// The secret travels exclusively inside POST bodies — never in URLs, never
+// in logs, never in analytics. There is deliberately ONE credential
+// mechanism for VoiceBridge; the separate `pathfinder_session_id`
+// (frontend/lib/api.ts) is analytics-only and stays secret-free by design.
+
+const SESSION_STORAGE_KEY = "voicebridge_session";
+
+export interface SessionCredentials {
+  sessionId: string;
+  sessionSecret: string;
+}
+
+interface StoredSession {
+  sessionId: string;
+  sessionSecret: string;
+}
+
+function loadStoredSession(): StoredSession | null {
+  const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    if (parsed.sessionId && parsed.sessionSecret) {
+      return { sessionId: parsed.sessionId, sessionSecret: parsed.sessionSecret };
+    }
+  } catch {
+    // Corrupt blob — treat as absent and re-establish below.
   }
-  return id;
+  return null;
+}
+
+async function initSession(sessionId: string): Promise<string> {
+  const response = await fetch(`${BACKEND_URL}/api/session/init`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (response.status === 409) {
+    // This session_id is already established and its secret is never
+    // re-issued (e.g. a legacy pre-Phase-B session, or a partially cleared
+    // store). Signal the caller to rotate to a fresh id.
+    throw new Error("SESSION_EXISTS");
+  }
+  if (!response.ok) {
+    throw new Error(`Session init failed (${response.status})`);
+  }
+  const data = (await response.json()) as { session_secret: string };
+  if (!data.session_secret) throw new Error("Session init returned no secret");
+  return data.session_secret;
+}
+
+/** Establish (or load) the session credential. Idempotent and safe to call
+ * before every grievance operation. On 409 the session id is rotated once
+ * so the user always ends up with a working, fully-credentialed session. */
+export async function ensureSessionCredentials(): Promise<SessionCredentials> {
+  if (typeof window === "undefined") throw new Error("No browser session");
+  const stored = loadStoredSession();
+  if (stored) return stored;
+
+  // Legacy stores kept the bare id under the old key; reuse it as the
+  // starting id (the backend rotates us off it if it is already taken).
+  let sessionId =
+    window.localStorage.getItem("voicebridge_session_id") ?? crypto.randomUUID();
+  let sessionSecret: string;
+  try {
+    sessionSecret = await initSession(sessionId);
+  } catch (err) {
+    if ((err as Error).message !== "SESSION_EXISTS") throw err;
+    // Fresh, fully-credentialed session; the old id is abandoned (its
+    // server-side data, if any, was never accessible without its secret).
+    sessionId = crypto.randomUUID();
+    sessionSecret = await initSession(sessionId);
+  }
+  const established: StoredSession = { sessionId, sessionSecret };
+  window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(established));
+  return established;
 }

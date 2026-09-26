@@ -29,7 +29,7 @@ from slowapi.middleware import SlowAPIMiddleware  # noqa: E402
 from starlette.responses import JSONResponse  # noqa: E402
 
 from middleware.security import get_allowed_origins, limiter  # noqa: E402
-from routers import analytics, navigate, tts, ask, document, grievance, whatsapp, guide, identify, simplify, verify  # noqa: E402
+from routers import analytics, navigate, tts, ask, document, grievance, whatsapp, guide, identify, simplify, verify, session  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -103,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(ask.router)
     app.include_router(document.router)
     app.include_router(grievance.router)
+    app.include_router(session.router)
     app.include_router(whatsapp.router)
     app.include_router(guide.router)
     app.include_router(identify.router)

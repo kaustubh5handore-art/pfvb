@@ -7,9 +7,10 @@ import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
 import { LANG_TO_LOCALE } from "@/lib/languageLocale";
 import {
+  ensureSessionCredentials,
   fileGrievance,
   getGrievanceHistory,
-  getVoiceBridgeSessionId,
+  SessionCredentials,
   GrievanceHistoryItem,
   GrievanceResponse,
 } from "@/lib/voicebridgeApi";
@@ -25,27 +26,39 @@ export default function GrievancePage() {
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  // Phase B: the server-issued session credential (id + secret) must be
+  // established before any grievance operation. It is held in state only —
+  // never logged, never placed in URLs.
+  const [credentials, setCredentials] = useState<SessionCredentials | null>(null);
 
-  const sessionId = typeof window !== "undefined" ? getVoiceBridgeSessionId() : "";
+  useEffect(() => {
+    ensureSessionCredentials()
+      .then(setCredentials)
+      .catch(() => setApiError("Could not establish a secure session. Please refresh and retry."));
+  }, []);
 
-  const loadHistory = () => {
-    if (!sessionId) return;
-    getGrievanceHistory(sessionId).then(setHistory).catch(() => {});
+  const loadHistory = (creds: SessionCredentials | null = credentials) => {
+    if (!creds) return;
+    getGrievanceHistory(creds).then(setHistory).catch(() => {});
   };
 
   useEffect(() => {
-    loadHistory();
+    loadHistory(credentials);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [credentials]);
 
   useEffect(() => {
     if (!transcript) return;
+    if (!credentials) {
+      setApiError("Session is still being established — please try again in a moment.");
+      return;
+    }
     setLoading(true);
     setApiError(null);
-    fileGrievance(transcript, language, sessionId)
+    fileGrievance(transcript, language, credentials)
       .then((res) => {
         setResult(res);
-        loadHistory();
+        loadHistory(credentials);
       })
       .catch((err: Error) => setApiError(err.message))
       .finally(() => setLoading(false));

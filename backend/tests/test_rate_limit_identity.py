@@ -9,7 +9,7 @@ ownership, or database access).
 
 import ipaddress
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -111,39 +111,44 @@ def test_never_returns_arbitrary_header_text():
 
 
 def test_7_thirty_one_rapid_requests_still_rate_limited():
-    statuses = [
-        client.post(
-            "/api/grievance/history",
-            json={"session_id": FOREIGN_SESSION},
-            headers={"X-Real-IP": "198.51.100.10"},
-        ).status_code
-        for _ in range(31)
-    ]
+    # Phase B: credential lookup is faked to None so every request 401s fast;
+    # the limiter must still count them all.
+    with patch("services.db.get_user_credential", new=AsyncMock(return_value=None)):
+        statuses = [
+            client.post(
+                "/api/grievance/history",
+                json={"session_id": FOREIGN_SESSION, "session_secret": "probe-secret-value-0123456789"},
+                headers={"X-Real-IP": "198.51.100.10"},
+            ).status_code
+            for _ in range(31)
+        ]
     assert 429 in statuses, f"expected a rate-limited response, got: {statuses}"
-    assert statuses[:30] == [200] * 30
+    # Phase B: the first 30 pass the limiter and fail auth (401); #31 is 429.
+    assert statuses[:30] == [401] * 30
 
 
 def test_8_two_identities_get_independent_buckets():
-    exhausted = [
-        client.post(
-            "/api/grievance/history",
-            json={"session_id": FOREIGN_SESSION},
-            headers={"X-Real-IP": "198.51.100.11"},
-        ).status_code
-        for _ in range(31)
-    ]
-    fresh = [
-        client.post(
-            "/api/grievance/history",
-            json={"session_id": FOREIGN_SESSION},
-            headers={"X-Real-IP": "198.51.100.12"},
-        ).status_code
-        for _ in range(31)
-    ]
-    # Each identity fills its own 30/minute bucket on schedule — the second
-    # one is not blocked by the first's exhausted bucket.
-    assert exhausted[:30] == [200] * 30 and exhausted[-1] == 429
-    assert fresh[:30] == [200] * 30 and fresh[-1] == 429
+    with patch("services.db.get_user_credential", new=AsyncMock(return_value=None)):
+        exhausted = [
+            client.post(
+                "/api/grievance/history",
+                json={"session_id": FOREIGN_SESSION, "session_secret": "probe-secret-value-0123456789"},
+                headers={"X-Real-IP": "198.51.100.11"},
+            ).status_code
+            for _ in range(31)
+        ]
+        fresh = [
+            client.post(
+                "/api/grievance/history",
+                json={"session_id": FOREIGN_SESSION, "session_secret": "probe-secret-value-0123456789"},
+                headers={"X-Real-IP": "198.51.100.12"},
+            ).status_code
+            for _ in range(31)
+        ]
+    # Each identity fills its own 30/minute bucket on schedule (401 = limiter
+    # passed, auth rejected) — the second is not blocked by the first's bucket.
+    assert exhausted[:30] == [401] * 30 and exhausted[-1] == 429
+    assert fresh[:30] == [401] * 30 and fresh[-1] == 429
 
 
 # --- Test 9: the identity is a bucket key ONLY ------------------------------
@@ -151,19 +156,22 @@ def test_8_two_identities_get_independent_buckets():
 
 def test_9_identity_never_reaches_session_or_ownership_layer():
     """The bucket IP must not leak into the data layer: history and filing
-    key on session_id, never on the rate-limit identity."""
+    key on the VERIFIED session credential (Phase B), never on the
+    rate-limit identity."""
     import routers.grievance as grievance_router
+    from services.session_credentials import hash_session_secret
 
     seen: dict[str, object] = {}
     bucket_ip = "198.51.100.99"
+    test_secret = "phase-a2-identity-test-secret-0123456789"
 
-    async def fake_history(session_id):
-        seen["history_session_id"] = session_id
+    async def fake_credential(session_id):
+        seen["credential_session_id"] = session_id
+        return {"id": "user-row-1", "session_secret_hash": hash_session_secret(test_secret)}
+
+    async def fake_history(user_id):
+        seen["history_user_id"] = user_id
         return []
-
-    async def fake_get_or_create_user(*, identifier, channel):
-        seen["user_identifier"] = identifier
-        return {"id": "user-row-1"}
 
     async def fake_save_grievance(user_id, fields):
         seen["save_user_id"] = user_id
@@ -176,25 +184,29 @@ def test_9_identity_never_reaches_session_or_ownership_layer():
             "missing_information": [],
         }
 
-    with patch.object(grievance_router.db, "get_grievance_history", fake_history), \
-         patch.object(grievance_router.db, "get_or_create_user", fake_get_or_create_user), \
+    with patch.object(grievance_router.db, "get_user_credential", fake_credential), \
+         patch.object(grievance_router.db, "get_grievances_for_user", fake_history), \
          patch.object(grievance_router.db, "save_grievance", fake_save_grievance), \
          patch.object(grievance_router, "generate_grievance_fields", lambda *a, **k: {}):
         history_resp = client.post(
             "/api/grievance/history",
-            json={"session_id": FOREIGN_SESSION},
+            json={"session_id": FOREIGN_SESSION, "session_secret": test_secret},
             headers={"X-Real-IP": bucket_ip},
         )
         file_resp = client.post(
             "/api/grievance",
-            json={"spoken_complaint": "my road is broken", "session_id": FOREIGN_SESSION},
+            json={"spoken_complaint": "my road is broken",
+                  "language": "en",
+                  "session_id": FOREIGN_SESSION,
+                  "session_secret": test_secret},
             headers={"X-Real-IP": bucket_ip},
         )
 
     assert history_resp.status_code == 200
     assert file_resp.status_code == 200
-    assert seen["history_session_id"] == FOREIGN_SESSION
-    assert seen["user_identifier"] == FOREIGN_SESSION
+    # the data layer is keyed on the session credential / verified user row
+    assert seen["credential_session_id"] == FOREIGN_SESSION
+    assert seen["history_user_id"] == "user-row-1"
     assert seen["save_user_id"] == "user-row-1"
     assert bucket_ip not in str(seen)
 

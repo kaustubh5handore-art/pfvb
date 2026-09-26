@@ -1,0 +1,25 @@
+-- Phase B: server-side session-secret digest for web sessions.
+--
+-- pfvb_users gains one column holding ONLY a one-way digest
+-- ("sha256$<64 hex chars>") of the server-generated session secret.
+-- The plaintext secret is never persisted; it is returned to the browser
+-- exactly once by POST /api/session/init at session establishment.
+--
+-- Semantics of the column:
+--   NULL                     -> WhatsApp rows (phone identifier, Twilio-
+--                               signature verified; no session secret) and
+--                               legacy web rows created before Phase B.
+--                               Neither can pass secret verification, so a
+--                               leaked session_id alone grants nothing.
+--   "sha256$<hex>"           -> web session established after Phase B.
+--
+-- Safety properties:
+--   * IF NOT EXISTS — safe to re-run.
+--   * Touches no data, drops nothing, and does NOT modify RLS in any way:
+--     pfvb_users remains deny-by-default (RLS enabled, no anon policies),
+--     so anon clients can neither read nor write this column. The backend
+--     accesses it exclusively through the service-role key.
+--   * The digest is not a credential: supplying the stored digest as the
+--     secret fails verification (it is hashed again before comparison).
+
+ALTER TABLE public.pfvb_users ADD COLUMN IF NOT EXISTS session_secret_hash TEXT;
