@@ -86,8 +86,15 @@ async def file_grievance(request: Request, body: GrievanceRequest) -> GrievanceR
         fields = generate_grievance_fields(body.spoken_complaint, body.language)
     except QuotaExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
-    user = await db.get_or_create_user(identifier=body.session_id, channel="web")
-    record = await db.save_grievance(user["id"], fields)
+    try:
+        user = await db.get_or_create_user(identifier=body.session_id, channel="web")
+        record = await db.save_grievance(user["id"], fields)
+    except Exception as exc:  # noqa: BLE001 — a Supabase failure must not be a raw 500
+        logger.error("grievance save failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="Could not save the complaint right now. It was understood — please try again shortly.",
+        ) from exc
 
     return GrievanceResponse(
         id=record["id"],

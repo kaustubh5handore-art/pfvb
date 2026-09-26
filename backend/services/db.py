@@ -13,11 +13,21 @@ def _get_client():
     global _client
     if _client is None:
         url = os.getenv("SUPABASE_URL")
-        key = os.getenv("SUPABASE_ANON_KEY")
+        # Service-role key takes precedence: it is the trusted-server key that
+        # bypasses RLS, which the backend needs because pfvb_users and
+        # pfvb_grievances are deny-by-default (RLS enabled, no anon policies).
+        # Falls back to the anon key for local/dev setups where RLS-permissive
+        # policies handle access. The VALUE is never logged — only which
+        # privilege level is in use.
+        key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_ANON_KEY")
+        privilege = (
+            "service_role" if os.getenv("SUPABASE_SERVICE_ROLE_KEY") else "anon"
+        )
         if not url or not key or "your-project" in url:
             raise RuntimeError("Supabase is not configured")
         from supabase import create_client
 
+        logger.info("Supabase client initialised with %s privileges", privilege)
         _client = create_client(url, key)
     return _client
 
