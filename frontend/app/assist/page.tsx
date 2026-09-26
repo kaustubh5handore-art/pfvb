@@ -95,6 +95,13 @@ const FOR_DEAF = [
 
 const FOR_EVERYONE = [
   {
+    href: "/journey",
+    title: "Guided journey (turn-by-turn)",
+    problem: "being guided all the way to a destination",
+    body: "PFVB plans the route, announces every turn by voice and vibration with distance remaining, and celebrates on arrival — until you get there.",
+    live: true,
+  },
+  {
     href: "/travel",
     title: "Navigate with Google Maps",
     problem: "navigating unfamiliar places",

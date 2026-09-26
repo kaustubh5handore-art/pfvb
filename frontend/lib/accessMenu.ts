@@ -39,6 +39,12 @@ export const ACCESS_MENU: AccessMenuItem[] = [
     keywords: ["directions", "maps", "go to", "travel", "जाना", "रास्ता", "मैप"],
   },
   {
+    route: "/journey",
+    label: "Guide me there",
+    spoken: "Guided journey — I will walk you there turn by turn until you arrive",
+    keywords: ["guide me", "journey", "step by step directions", "मार्गदर्शन", "कदम"],
+  },
+  {
     route: "/transport",
     label: "Transport",
     spoken: "Transport — trains, buses, and cabs with disability booking help",

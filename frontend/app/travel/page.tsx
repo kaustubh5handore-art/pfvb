@@ -197,6 +197,17 @@ export default function TravelPage() {
         </button>
 
         <div className="guide-step-actions">
+          <Link
+            href="/journey"
+            className="btn-secondary"
+            style={{ width: "100%", textDecoration: "none", justifyContent: "center" }}
+            onClick={() => vibrate("confirm")}
+          >
+            🗣 Guided turn-by-turn — PFVB walks you there (beta)
+          </Link>
+        </div>
+
+        <div className="guide-step-actions">
           <button type="button" className="btn-secondary" onClick={useMyLocation}>
             📍 Use my location as start point
           </button>

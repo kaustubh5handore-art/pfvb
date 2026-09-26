@@ -1714,3 +1714,24 @@ html[data-textsize="xl"] .settings-toggle {
   border-color: var(--accent) !important;
   box-shadow: var(--shadow-mint);
 }
+
+/* ===== Guided Journey (/journey) ===== */
+.journey-summary {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  background: var(--bg-secondary);
+  border-radius: 12px;
+  text-align: center;
+}
+.journey-km {
+  font-size: 2.4rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  margin: 0 0 0.5rem;
+}
+.journey-km-label {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+  letter-spacing: 0;
+}
