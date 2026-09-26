@@ -25,6 +25,13 @@ const SECURITY_HEADERS = [
 
 const nextConfig = {
   reactStrictMode: true,
+  // Security hardening: the app uses plain <img> tags everywhere (zero
+  // next/image imports), so the image-optimization API route is pure attack
+  // surface (multiple Next.js CVEs: DoS, cache poisoning, RCE classes).
+  // Disabling it removes that route's processing entirely.
+  images: {
+    unoptimized: true,
+  },
   async headers() {
     return [
       {

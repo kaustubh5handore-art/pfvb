@@ -22,10 +22,11 @@ else:
         _backend_dir.parent / ".env", _backend_dir / ".env",
     )
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from slowapi.errors import RateLimitExceeded  # noqa: E402
 from slowapi.middleware import SlowAPIMiddleware  # noqa: E402
+from starlette.responses import JSONResponse  # noqa: E402
 
 from middleware.security import get_allowed_origins, limiter  # noqa: E402
 from routers import analytics, navigate, tts, ask, document, grievance, whatsapp, guide, identify, simplify, verify  # noqa: E402
@@ -63,6 +64,35 @@ def create_app() -> FastAPI:
             content={"detail": "Rate limit exceeded. Slow down."},
             headers={"Retry-After": "60"},
         )
+
+    # --- Security headers on every response (defence-in-depth; the frontend
+    # sets its own via next.config.js — this covers the API surface). ---
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        return response
+
+    # --- Global request-body cap. Endpoint validators (image sizes, text
+    # lengths) run AFTER the body is read; without this cap a multi-GB body
+    # would be read into memory first. 10 MB comfortably exceeds the largest
+    # legitimate payload (8 MB document upload) while starving abuse. ---
+    MAX_BODY_BYTES = 10 * 1024 * 1024
+
+    @app.middleware("http")
+    async def limit_body_size(request: Request, call_next):
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isdigit():
+            if int(content_length) > MAX_BODY_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Request body too large."},
+                )
+        return await call_next(request)
 
     app.include_router(navigate.router)
     app.include_router(analytics.router)
