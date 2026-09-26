@@ -15,14 +15,17 @@ COPY . .
 EXPOSE 8000
 # Railway injects its own PORT; default to 8000 for local docker runs.
 #
-# --proxy-headers: Railway terminates TLS at its shared router, so the socket
-# peer the app sees is the proxy, not the client. Without this, slowapi's
-# per-IP rate limiting would see ONE shared proxy IP for ALL users (a single
-# global bucket — legit-user lockout and broken abuse limits).
+# No --proxy-headers / --forwarded-allow-ips here, deliberately. Railway's
+# router terminates TLS and is the only ingress, but it does not guarantee
+# that client-supplied X-Forwarded-For values are sanitised — and uvicorn's
+# "*" trust mode would rate-limit on the attacker-controlled LEFTMOST XFF
+# entry (see the Phase A proxy-trust verification). Nothing in the app reads
+# uvicorn's rewritten scope["client"] or scheme either, so proxy-header
+# processing had no remaining legitimate consumer.
 #
-# --forwarded-allow-ips="*": trust the X-Forwarded-For header from the peer.
-# Safe in this container because Railway's router is the ONLY ingress — the
-# container port is not publicly reachable except through the proxy, which
-# overwrites/extends client-supplied XFF values with the real client IP.
-# Do NOT reuse this flag on an ingress that accepts direct public traffic.
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]
+# Rate-limit identity is derived in application code instead
+# (middleware/security.py::get_rate_limit_identity): X-Real-IP, which
+# Railway's edge always sets and overwrites, then the rightmost valid
+# X-Forwarded-For entry, then the socket peer. That identity is a rate-limit
+# bucket key ONLY — never auth, ownership, or user identity.
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

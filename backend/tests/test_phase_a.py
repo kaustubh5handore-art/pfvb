@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
-from middleware.security import get_remote_address, limiter
+from middleware.security import get_rate_limit_identity, limiter
 
 client = TestClient(app)
 
@@ -87,17 +87,12 @@ def test_cors_unapproved_origin_rejected():
     assert "access-control-allow-origin" not in resp.headers
 
 
-def test_rate_limit_key_uses_client_peer():
-    """Documents the mechanism: the limiter keys on the socket peer — which,
-    with uvicorn --proxy-headers + forwarded-allow-ips (Dockerfile), is the
-    real client IP behind Railway's router. Live Railway behaviour requires
-    production log verification (PRODUCTION VERIFICATION REQUIRED)."""
-    from types import SimpleNamespace
-
-    request = SimpleNamespace(
-        client=SimpleNamespace(host="203.0.113.7", port=55555)
-    )
-    assert get_remote_address(request) == "203.0.113.7"
+def test_limiter_is_wired_to_the_identity_helper():
+    """Documents the mechanism: the limiter keys on the app-level identity
+    helper (X-Real-IP → rightmost valid XFF → socket peer), not on slowapi's
+    socket-peer default and not on uvicorn's spoofable proxy-header rewrite.
+    The helper's own behaviour is proven in test_rate_limit_identity.py."""
+    assert limiter._key_func is get_rate_limit_identity
 
 
 def test_rate_limit_still_enforced_on_history():

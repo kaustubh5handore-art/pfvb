@@ -1,16 +1,66 @@
 """Security middleware — rate limiting, CORS, and input sanitisation helpers."""
 
+import ipaddress
 import os
 import re
 
 from fastapi import HTTPException, Request
 from slowapi import Limiter
-from slowapi.util import get_remote_address
 from twilio.request_validator import RequestValidator
 
-# 30 requests/minute per IP — one frame every 2s is 30/min, so this only
-# trips on abuse, never on legitimate navigation.
-limiter = Limiter(key_func=get_remote_address, default_limits=["30/minute"])
+
+def _validated_ip(value: str) -> str | None:
+    """Canonical form of value if it parses as IPv4/IPv6, else None."""
+    candidate = value.strip()
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
+def get_rate_limit_identity(request: Request) -> str:
+    """Identity used ONLY for rate-limit bucketing (slowapi key).
+
+    SECURITY BOUNDARY: this value must never be used for authentication,
+    authorization, session identity, grievance ownership, database access
+    control, or user identification. It is a coarse abuse-control bucket key
+    that an attacker can at worst rotate to dodge their own rate limits.
+
+    Source order, per the Phase A proxy-trust verification of Railway's edge:
+      1. X-Real-IP — Railway's edge always sets and always overwrites this
+         header, so a client-supplied value cannot survive to us. Still
+         validated, and ignored if malformed, so other deployments stay safe.
+      2. Rightmost VALID entry of X-Forwarded-For — the edge appends the real
+         client as the last entry, so anything an attacker injects sits to the
+         LEFT of it. The leftmost value is client-controlled: never use it.
+      3. Socket peer — the address that connected to us (the edge proxy IP in
+         production, shared by all clients; never attacker-chosen).
+
+    Malformed or hostile headers degrade to the next source and can never
+    raise; only a validated IP (or the socket peer) is ever returned.
+    """
+    for header_value in request.headers.getlist("x-real-ip"):
+        real_ip = _validated_ip(header_value)
+        if real_ip:
+            return real_ip
+
+    xff_entries: list[str] = []
+    for header_value in request.headers.getlist("x-forwarded-for"):
+        xff_entries.extend(entry.strip() for entry in header_value.split(","))
+    for entry in reversed(xff_entries):
+        candidate = _validated_ip(entry)
+        if candidate:
+            return candidate
+
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+# 30 requests/minute per client identity — one frame every 2s is 30/min, so
+# this only trips on abuse, never on legitimate navigation. The identity is a
+# rate-limit bucket key only (see get_rate_limit_identity).
+limiter = Limiter(key_func=get_rate_limit_identity, default_limits=["30/minute"])
 
 # Strip control characters from any free-text field before logging or storing.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
