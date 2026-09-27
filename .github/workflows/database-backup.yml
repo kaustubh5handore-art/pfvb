@@ -1,0 +1,141 @@
+name: database-backup
+
+# PFVB Layer-B database backup (Phase C).
+#
+# Runs pg_dump against the production Supabase Postgres, verifies the
+# archive, encrypts it with `age` to a public key (CI never holds the
+# private key), and uploads the encrypted archive as a PRIVATE repo
+# artifact. The workflow is strictly read-only against the database —
+# there is no step that writes, updates, or deletes any data.
+#
+# It stays GREEN but does nothing until the six secrets listed in
+# docs/BACKUP_RECOVERY.md are configured; a nightly job that fails red
+# for weeks before first use would just train everyone to ignore it.
+#
+# Restore procedure: docs/BACKUP_RECOVERY.md (never restore over
+# production — staging target only).
+
+on:
+  schedule:
+    # 21:30 UTC daily (03:00 IST). Change here only.
+    - cron: "30 21 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup configuration (secrets present?)
+        id: config
+        env:
+          PGHOST: ${{ secrets.SUPABASE_PGHOST }}
+          PGPORT: ${{ secrets.SUPABASE_PGPORT }}
+          PGUSER: ${{ secrets.SUPABASE_PGUSER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_PGPASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_PGDATABASE }}
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          missing=0
+          for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE AGE_RECIPIENT; do
+            if [ -z "${!v}" ]; then
+              echo "::warning::Secret ${v} is not configured — see docs/BACKUP_RECOVERY.md"
+              missing=1
+            fi
+          done
+          if [ "${missing}" -eq 1 ]; then
+            echo "SKIP=1" >> "$GITHUB_ENV"
+            echo "Backup secrets are not configured yet; exiting cleanly. Add the six secrets from docs/BACKUP_RECOVERY.md to enable real backups."
+          fi
+
+      - name: Checkout repository
+        if: env.SKIP != '1'
+        uses: actions/checkout@v4
+
+      - name: Verify tooling versions
+        if: env.SKIP != '1'
+        run: |
+          pg_dump --version
+          pg_restore --version
+          if ! command -v age >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq age
+          fi
+          age --version 2>/dev/null | head -1 || age -h >/dev/null
+
+      - name: Dump database (read-only)
+        if: env.SKIP != '1'
+        working-directory: /tmp
+        env:
+          PGHOST: ${{ secrets.SUPABASE_PGHOST }}
+          PGPORT: ${{ secrets.SUPABASE_PGPORT }}
+          PGUSER: ${{ secrets.SUPABASE_PGUSER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_PGPASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_PGDATABASE }}
+        run: |
+          set -euo pipefail
+          STAMP="$(date -u +%Y%m%d-%H%M%S)"
+          echo "STAMP=${STAMP}" >> "$GITHUB_ENV"
+          # pg_dump is strictly read-only. --no-owner/--no-privileges so the
+          # archive restores cleanly into a fresh Supabase project whose role
+          # names differ from production.
+          pg_dump --format=custom --no-owner --no-privileges \
+            --file "pfvb-backup-${STAMP}.dump"
+          # Small schema-only plain SQL for fast human inspection (no rows).
+          pg_dump --schema-only --no-owner --no-privileges \
+            --file "pfvb-schema-${STAMP}.sql"
+          test -s "pfvb-backup-${STAMP}.dump" || { echo "::error::empty backup"; exit 1; }
+          test -s "pfvb-schema-${STAMP}.sql" || { echo "::error::empty schema dump"; exit 1; }
+
+      - name: Verify archive integrity
+        if: env.SKIP != '1'
+        working-directory: /tmp
+        run: |
+          set -euo pipefail
+          pg_restore --list "pfvb-backup-${STAMP}.dump" > /tmp/archive-listing.txt
+          for table in pfvb_users pfvb_grievances sessions navigation_events; do
+            grep -q "${table}" /tmp/archive-listing.txt \
+              || { echo "::error::table ${table} missing from archive"; exit 1; }
+          done
+          echo "Archive contains all four application tables."
+
+      - name: Encrypt with age (public key only — CI holds no private key)
+        if: env.SKIP != '1'
+        working-directory: /tmp
+        env:
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          age -r "${AGE_RECIPIENT}" -o "pfvb-backup-${STAMP}.dump.age" < "pfvb-backup-${STAMP}.dump"
+          age -r "${AGE_RECIPIENT}" -o "pfvb-schema-${STAMP}.sql.age" < "pfvb-schema-${STAMP}.sql"
+          rm -f "pfvb-backup-${STAMP}.dump" "pfvb-schema-${STAMP}.sql"
+          test -s "pfvb-backup-${STAMP}.dump.age" || { echo "::error::encryption failed"; exit 1; }
+
+      - name: Upload encrypted backup artifact (private repo)
+        if: env.SKIP != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pfvb-backup-${{ env.STAMP }}
+          path: |
+            /tmp/pfvb-backup-*.dump.age
+            /tmp/pfvb-schema-*.sql.age
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Summary
+        if: env.SKIP != '1'
+        run: |
+          {
+            echo "## PFVB database backup ${STAMP}"
+            echo ""
+            echo "- Archive: \`pfvb-backup-${STAMP}.dump.age\` (age-encrypted)"
+            echo "- Schema:  \`pfvb-schema-${STAMP}.sql.age\` (age-encrypted)"
+            echo "- Integrity: pg_restore --list verified; all four tables present"
+            echo "- Retention: 30 days (delete sooner via Actions → Artifacts)"
+            echo "- Restore: docs/BACKUP_RECOVERY.md (staging target only)"
+          } >> "$GITHUB_STEP_SUMMARY"
