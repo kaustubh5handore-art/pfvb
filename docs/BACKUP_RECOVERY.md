@@ -137,6 +137,20 @@ in mind.
    deliberate owner-performed cutover (e.g. pointing the Railway env vars
    at the recovered project), **never an in-place overwrite** of live data.
 
+### CI-assisted drill (recommended once the staging project exists)
+
+Steps 2–6 can run automatically: **Actions → database-restore-drill → Run
+workflow** (dispatch-only, never scheduled). It requires five extra GitHub
+Secrets — `BACKUP_AGE_PRIVATE_KEY` (pairs with the public key) and
+`STAGING_PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE` pointing at the
+disposable staging project — plus, optionally, `STAGING_SUPABASE_URL` and
+`STAGING_SUPABASE_SERVICE_ROLE_KEY` to also run the backend suite against
+the restored database. The workflow downloads the newest `pfvb-backup-*`
+artifact (or a named one via the `backup_stamp` input), decrypts it in the
+runner, restores into staging, and gates the run on `verify_restore.sh`.
+It structurally cannot touch production: production DB credentials are not
+among its inputs.
+
 ## 8. Privacy considerations
 
 - Backup contents include **user-submitted grievance text** (subjects,
