@@ -4,9 +4,11 @@
 
 /* ============================================================
    Design tokens — Apple-inspired system, PFVB identity.
-   White + parchment canvas, near-black display tiles, ONE
-   interactive color (Action Blue #0066cc / focus #0071e3),
-   pill CTAs, system-first typography, 17px body copy.
+   White + parchment canvas, pure-black display tiles, ONE
+   interactive color: logo black (#000000, sampled from the
+   brand mark). Interactive elements are black pills/hairlines
+   — inverted to white pills on dark tiles. Pill CTAs,
+   system-first typography, 17px body copy.
    Accessibility mechanisms (high-contrast theme, text scaling,
    ≥48px targets, reduced-motion) are unchanged.
    ============================================================ */
@@ -17,26 +19,26 @@
   --text-primary: #1d1d1f; /* ink */
   --text-secondary: #6e6e73; /* secondary ink (AA on parchment) */
   --text-tertiary: #86868b; /* meta/captions only */
-  --accent: #0071e3; /* interaction + focus ring */
-  --accent-deep: #0066cc; /* Action Blue — links, icons, active states */
-  --accent-soft: #2997ff; /* sky — links on dark tiles */
-  --surface-dark: #1d1d1f; /* near-black display tile (hero/CTA) */
-  --brand-tag: #0066cc;
-  --brand-gradient: #1d1d1f; /* legacy var → dark tile */
-  --primary: #0066cc; /* primary pill — Action Blue */
-  --primary-press: #0058b8; /* pressed/hover shade of Action Blue */
+  --accent: #1d1d1f; /* interaction + focus ring — ink */
+  --accent-deep: #000000; /* logo black — links, icons, active states */
+  --accent-soft: #ffffff; /* on-dark emphasis (was sky blue) */
+  --surface-dark: #000000; /* display tile — exact logo black */
+  --brand-tag: #000000;
+  --brand-gradient: #000000; /* legacy var → logo black */
+  --primary: #000000; /* primary pill — logo black */
+  --primary-press: #262628; /* pressed/hover shade */
   --on-primary: #ffffff;
   --critical: #d70015;
   --warning: #b25000;
-  --normal: #0066cc;
+  --normal: #000000;
   --clear: #1d8a4e;
   --border: #d2d2d7; /* hairline */
   --border-soft: #e8e8ed; /* hairline-soft */
   --border-dark: #1f1f1f; /* hairline-dark */
   --shadow-card: rgba(0, 0, 0, 0.04) 0px 2px 12px 0px;
   --shadow-mockup: rgba(0, 0, 0, 0.22) 3px 5px 30px 0px; /* the one true shadow: product imagery */
-  /* legacy name kept (5 refs) — now a blue active-state glow */
-  --shadow-mint: rgba(0, 113, 227, 0.12) 0px 8px 24px;
+  /* legacy name kept (5 refs) — now a neutral ink glow */
+  --shadow-mint: rgba(0, 0, 0, 0.1) 0px 8px 24px;
   --font-mono-stack: var(--font-mono, ui-monospace), "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -115,7 +117,7 @@ main {
   stroke-linejoin: round;
 }
 
-/* Focus visibility — a clear blue ring on every interactive element. */
+/* Focus visibility — a clear ink ring on every interactive element. */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -124,7 +126,15 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-/* Buttons — pill grammar. Action Blue primary, hairline secondary.
+/* Ink rings are invisible on the black display tiles — invert to white. */
+.hero :focus-visible,
+.cta-banner :focus-visible,
+.access-banner :focus-visible,
+.found-banner :focus-visible {
+  outline-color: #ffffff;
+}
+
+/* Buttons — pill grammar. Logo-black primary, hairline secondary.
    min-height kept at 48px for large touch targets. */
 .btn-primary,
 .btn-secondary {
@@ -362,6 +372,18 @@ html[data-contrast="high"] .site-header {
 .hero .btn-secondary {
   border-color: rgba(255, 255, 255, 0.55);
   color: #ffffff;
+}
+/* Black pills invert to white pills on the black display tiles. */
+.hero .btn-primary,
+.cta-banner .btn-primary {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+}
+.hero .btn-primary:hover,
+.cta-banner .btn-primary:hover {
+  background: var(--bg-secondary);
+  border-color: var(--bg-secondary);
 }
 .hero .btn-secondary:hover {
   border-color: #ffffff;
@@ -661,7 +683,7 @@ html[data-contrast="high"] .site-header {
   justify-content: center;
   gap: 0.75rem;
   background:
-    radial-gradient(circle at 30% 20%, rgba(0, 102, 204, 0.07), transparent 60%),
+    radial-gradient(circle at 30% 20%, rgba(29, 29, 31, 0.05), transparent 60%),
     radial-gradient(circle at 70% 80%, rgba(29, 29, 31, 0.06), transparent 60%),
     var(--bg-secondary);
 }
@@ -853,7 +875,7 @@ html[data-contrast="high"] .site-header {
 }
 .alert-normal {
   border-color: var(--normal);
-  background: rgba(0, 102, 204, 0.08);
+  background: rgba(29, 29, 31, 0.06);
 }
 .alert-clear {
   border-color: var(--clear);
@@ -1332,7 +1354,7 @@ html[data-textsize="xl"] .settings-toggle {
 .vb-answer-box {
   margin-top: 1rem;
   padding: 1.1rem;
-  background: rgba(0, 102, 204, 0.06);
+  background: rgba(29, 29, 31, 0.05);
   border: 1px solid var(--accent-deep);
   border-radius: 12px;
   font-size: 1.0625rem;
@@ -1615,7 +1637,7 @@ html[data-textsize="xl"] .settings-toggle {
   padding: 0.15rem 0.6rem;
 }
 .assist-live {
-  background: rgba(0, 102, 204, 0.12);
+  background: rgba(29, 29, 31, 0.08);
   color: var(--accent-deep);
 }
 .assist-soon {
