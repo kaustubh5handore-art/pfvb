@@ -69,6 +69,35 @@ jobs:
         if: env.SKIP != '1'
         uses: actions/checkout@v4
 
+      - name: Install PostgreSQL 17 client tools (matches the dump tooling)
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          # The backup artifacts are produced by pg_dump 17 (Supabase server
+          # is PostgreSQL 17), and pg_restore must be >= the dump version —
+          # a 16.x pg_restore rejects the newer custom-format archive.
+          # Same official PGDG setup as database-backup.yml.
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Verify pg_restore is 17.x
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          restore_version="$(pg_restore --version)"
+          echo "${restore_version}"
+          case "${restore_version}" in
+            *" 17."*) : ;;
+            *) echo "::error::pg_restore must be PostgreSQL 17.x to read pg_dump 17 archives, got: ${restore_version}"; exit 1 ;;
+          esac
+
       - name: Locate newest backup artifact
         if: env.SKIP != '1'
         env:
