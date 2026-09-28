@@ -58,11 +58,40 @@ jobs:
         if: env.SKIP != '1'
         uses: actions/checkout@v4
 
+      - name: Install PostgreSQL 17 client tools (Supabase runs PostgreSQL 17)
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          # Ubuntu's default repos ship client 16.x, but pg_dump must be at
+          # least the server version — Supabase runs PostgreSQL 17. Install
+          # the official PGDG client-17 package and put its binaries FIRST
+          # on PATH so every later step resolves pg_dump/pg_restore to 17.
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
       - name: Verify tooling versions
         if: env.SKIP != '1'
         run: |
-          pg_dump --version
-          pg_restore --version
+          set -euo pipefail
+          dump_version="$(pg_dump --version)"
+          restore_version="$(pg_restore --version)"
+          echo "${dump_version}"
+          echo "${restore_version}"
+          case "${dump_version}" in
+            *" 17."*) : ;;
+            *) echo "::error::pg_dump must be PostgreSQL 17.x (server is 17.6), got: ${dump_version}"; exit 1 ;;
+          esac
+          case "${restore_version}" in
+            *" 17."*) : ;;
+            *) echo "::error::pg_restore must be PostgreSQL 17.x, got: ${restore_version}"; exit 1 ;;
+          esac
           if ! command -v age >/dev/null 2>&1; then
             sudo apt-get update -qq && sudo apt-get install -y -qq age
           fi
