@@ -3,38 +3,40 @@
 @tailwind utilities;
 
 /* ============================================================
-   Design tokens — Mintlify-style system.
-   White canvas, hairline borders, black pill CTAs, mint accent
-   (#00d4a4) reserved for active states, Inter UI + Geist Mono.
+   Design tokens — Apple-inspired system, PFVB identity.
+   White + parchment canvas, near-black display tiles, ONE
+   interactive color (Action Blue #0066cc / focus #0071e3),
+   pill CTAs, system-first typography, 17px body copy.
    Accessibility mechanisms (high-contrast theme, text scaling,
    ≥48px targets, reduced-motion) are unchanged.
    ============================================================ */
 :root {
   --bg-primary: #ffffff; /* canvas */
-  --bg-secondary: #f7f7f7; /* surface — panels, feature cards */
-  --bg-card: #fafafa; /* surface-soft — cards inside panels */
-  --text-primary: #0a0a0a; /* ink */
-  --text-secondary: #5a5a5c; /* steel */
-  --text-tertiary: #888888; /* stone */
-  --accent: #00d4a4; /* brand mint — active states only */
-  --accent-deep: #00b48a;
-  --accent-soft: #7cebcb;
-  --brand-tag: #3772cf;
-  --brand-gradient: #0a0a0a; /* legacy var → solid ink pill */
-  --primary: #0a0a0a;
+  --bg-secondary: #f5f5f7; /* parchment — panels, feature cards */
+  --bg-card: #fafafc; /* pearl — cards inside panels */
+  --text-primary: #1d1d1f; /* ink */
+  --text-secondary: #6e6e73; /* secondary ink (AA on parchment) */
+  --text-tertiary: #86868b; /* meta/captions only */
+  --accent: #0071e3; /* interaction + focus ring */
+  --accent-deep: #0066cc; /* Action Blue — links, icons, active states */
+  --accent-soft: #2997ff; /* sky — links on dark tiles */
+  --surface-dark: #1d1d1f; /* near-black display tile (hero/CTA) */
+  --brand-tag: #0066cc;
+  --brand-gradient: #1d1d1f; /* legacy var → dark tile */
+  --primary: #0066cc; /* primary pill — Action Blue */
+  --primary-press: #0058b8; /* pressed/hover shade of Action Blue */
   --on-primary: #ffffff;
-  --critical: #d45656;
-  --warning: #c37d0d;
-  --normal: #3772cf;
-  --clear: #1ba673;
-  --border: #e5e5e5; /* hairline */
-  --border-soft: #ededed; /* hairline-soft */
+  --critical: #d70015;
+  --warning: #b25000;
+  --normal: #0066cc;
+  --clear: #1d8a4e;
+  --border: #d2d2d7; /* hairline */
+  --border-soft: #e8e8ed; /* hairline-soft */
   --border-dark: #1f1f1f; /* hairline-dark */
-  --hero-sky-from: #87a8c8;
-  --hero-sky-to: #f5e9d8;
-  --shadow-card: rgba(0, 0, 0, 0.08) 0px 4px 12px 0px;
-  --shadow-mockup: rgba(0, 0, 0, 0.12) 0px 24px 48px -8px;
-  --shadow-mint: rgba(0, 212, 164, 0.08) 0px 8px 24px;
+  --shadow-card: rgba(0, 0, 0, 0.04) 0px 2px 12px 0px;
+  --shadow-mockup: rgba(0, 0, 0, 0.22) 3px 5px 30px 0px; /* the one true shadow: product imagery */
+  /* legacy name kept (5 refs) — now a blue active-state glow */
+  --shadow-mint: rgba(0, 113, 227, 0.12) 0px 8px 24px;
   --font-mono-stack: var(--font-mono, ui-monospace), "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -48,6 +50,11 @@ html[data-contrast="high"] {
   --text-tertiary: #e8e8e8;
   --accent: #ffd400;
   --accent-deep: #ffd400;
+  --accent-soft: #ffd400;
+  --primary: #ffffff;
+  --primary-press: #ffd400;
+  --on-primary: #000000;
+  --surface-dark: #000000;
   --critical: #ff2020;
   --warning: #ffb000;
   --normal: #ffd400;
@@ -61,8 +68,11 @@ html,
 body {
   background: var(--bg-primary);
   color: var(--text-primary);
-  font-family: var(--font-ui, "Inter"), -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+  /* System-first: SF Pro on Apple devices, Segoe/Roboto elsewhere.
+     Inter (next/font) remains the loaded fallback for consistency. */
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI",
+    var(--font-ui, "Inter"), sans-serif;
+  font-size: 1.0625rem; /* 17px body — the reading pace of the system */
   margin: 0;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
@@ -74,7 +84,7 @@ h1,
 h2,
 h3 {
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
 }
 
 main {
@@ -90,8 +100,8 @@ main {
 
 /* ---------- Shared ---------- */
 .section-title {
-  font-size: 1.75rem;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.5rem, 3vw, 2.125rem);
+  letter-spacing: -0.022em;
   margin: 0 0 1.25rem;
 }
 .icon,
@@ -105,7 +115,7 @@ main {
   stroke-linejoin: round;
 }
 
-/* Focus visibility on the mint accent, per text-input-focused. */
+/* Focus visibility — a clear blue ring on every interactive element. */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -114,39 +124,52 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-/* Buttons — Mintlify pills: black primary, outlined secondary.
+/* Buttons — pill grammar. Action Blue primary, hairline secondary.
    min-height kept at 48px for large touch targets. */
 .btn-primary,
 .btn-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.625rem 1.25rem;
+  padding: 0.625rem 1.375rem;
   border-radius: 9999px;
   font-weight: 500;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   line-height: 1.3;
   text-decoration: none;
   min-height: 48px; /* large touch target */
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    transform 0.1s ease;
 }
 .btn-primary {
   background: var(--primary);
   color: var(--on-primary);
   border: 1px solid var(--primary);
 }
+.btn-primary:hover {
+  background: var(--primary-press);
+  border-color: var(--primary-press);
+}
+.btn-primary:active,
+.btn-secondary:active {
+  transform: scale(0.97);
+}
 .btn-primary:disabled {
   background: var(--border);
   border-color: var(--border);
   color: var(--text-tertiary);
+  transform: none;
 }
 .btn-secondary {
   background: transparent;
   color: var(--text-primary);
   border: 1px solid var(--border);
 }
+.btn-secondary:hover {
+  border-color: var(--text-secondary);
+}
 .btn-large {
-  font-size: 1.05rem;
+  font-size: 1.0625rem;
   padding: 0.85rem 1.75rem;
 }
 
@@ -195,7 +218,10 @@ select:focus-visible {
   text-decoration: none;
   font-weight: 500;
   font-size: 0.9375rem;
-  padding: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
   transition: color 0.15s ease;
 }
 .nav-link:hover {
@@ -203,31 +229,142 @@ select:focus-visible {
 }
 
 /* Hero — atmospheric sky-to-cream gradient band, full bleed. */
+.header-logo {
+  height: 44px;
+  width: auto;
+  display: block;
+  /* Brand mark is a black square tile — present it as an app icon on
+     light surfaces (artwork unchanged, rounded frame only). */
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+}
+.navigate-logo {
+  height: 40px;
+  width: auto;
+  display: block;
+  margin-right: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+}
+@media (max-width: 760px) {
+  .header-logo {
+    height: 36px;
+    border-radius: 7px;
+  }
+}
+
+/* ---------- Site header (sticky, frosted) ---------- */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--border-soft);
+}
+html[data-contrast="high"] .site-header {
+  background: #000000; /* opaque in high-contrast mode */
+}
+.site-header-row {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0.5rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.site-nav {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.site-nav .nav-link {
+  padding: 0.625rem 0.75rem;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.menu-button {
+  display: none;
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  padding: 0.5rem 1rem;
+  min-height: 44px;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.4rem;
+}
+.menu-button[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.site-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem 1rem;
+  margin: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-soft);
+}
+.site-menu-list a {
+  padding: 0.85rem 0.5rem;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-size: 1.0625rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+.site-menu-list a:last-child {
+  border-bottom: none;
+}
+@media (max-width: 860px) {
+  .site-nav {
+    display: none;
+  }
+  .menu-button {
+    display: inline-flex;
+  }
+}
+
+/* Hero — a near-black display tile, full bleed. No gradients: the
+   surface change IS the section divider (light nav → dark tile). */
 .hero {
   display: grid;
   grid-template-columns: 1.2fr 0.8fr;
   gap: 2rem;
   align-items: center;
-  padding: 3.5rem 2rem;
+  padding: 4rem 2rem;
   margin: 0 calc(50% - 50vw);
-  background: linear-gradient(
-    180deg,
-    var(--hero-sky-from) 0%,
-    var(--hero-sky-to) 100%
-  );
+  background: var(--surface-dark);
 }
 .hero h1 {
-  font-size: clamp(2.1rem, 5vw, 3.4rem);
-  line-height: 1.08;
-  letter-spacing: -0.03em;
+  font-size: clamp(2.1rem, 5vw, 3.5rem);
+  line-height: 1.07;
+  letter-spacing: -0.028em;
   margin: 0 0 1rem;
+  color: #ffffff;
 }
 .hero-subtitle {
-  color: #1c2b38;
+  color: #c7c7cc;
   font-size: 1.125rem;
   max-width: 34rem;
   margin: 0 0 1.5rem;
-  line-height: 1.55;
+  line-height: 1.5;
+}
+.hero .btn-secondary {
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+}
+.hero .btn-secondary:hover {
+  border-color: #ffffff;
 }
 .cta-row {
   display: flex;
@@ -330,21 +467,36 @@ select:focus-visible {
 .step-card p {
   margin: 0;
   color: var(--text-secondary);
-  line-height: 1.55;
-  font-size: 0.9375rem;
+  line-height: 1.5;
+  font-size: 1rem;
 }
 
 .features {
   padding: 1rem 0 2.5rem;
 }
+/* Parchment section band — full-bleed, the surface change is the divider. */
+.section-tint {
+  background: var(--bg-secondary);
+  margin: 0 calc(50% - 50vw);
+  padding: 3rem 2rem;
+}
+.section-tint .section-title {
+  max-width: 1080px;
+  margin-left: auto;
+  margin-right: auto;
+}
 .features-grid {
+  max-width: 1080px;
+  margin-left: auto;
+  margin-right: auto;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 1rem;
 }
 .feature-card {
-  background: var(--bg-secondary);
-  border-radius: 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 18px;
   padding: 1.75rem;
 }
 .feature-card .feature-icon {
@@ -359,54 +511,56 @@ select:focus-visible {
 .feature-card p {
   color: var(--text-secondary);
   margin: 0;
-  line-height: 1.55;
-  font-size: 0.9375rem;
+  line-height: 1.5;
+  font-size: 1rem;
 }
 
-/* CTA banner — dark inversion band with white pill. */
+/* CTA banner — dark inversion tile with white pill. */
 .cta-banner {
   text-align: center;
-  background: var(--primary);
-  color: var(--on-primary);
-  border-radius: 16px;
+  background: var(--surface-dark);
+  color: #ffffff;
+  border-radius: 18px;
   padding: 3.5rem 1.5rem;
   margin: 1rem 0 2rem;
 }
 .cta-banner h2 {
   margin: 0 0 0.5rem;
   font-size: clamp(1.5rem, 3vw, 2rem);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
 }
 .cta-banner p {
-  color: #b3b3b3;
+  color: #c7c7cc;
   margin: 0 0 1.5rem;
 }
 .cta-banner .btn-primary {
-  background: var(--on-primary);
-  border-color: var(--on-primary);
-  color: var(--primary);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
   display: inline-flex;
 }
 
 .landing-footer {
   text-align: center;
   color: var(--text-secondary);
-  padding: 2rem 0;
-  border-top: 1px solid var(--border-soft);
+  padding: 2rem 1rem;
+  margin: 0 calc(50% - 50vw);
+  background: var(--bg-secondary);
 }
 .landing-footer a {
   color: var(--accent-deep);
 }
 
-/* Hero eyebrow badge — tag-chip style. */
+/* Hero eyebrow badge — translucent white chip on the dark tile. */
 .badge {
   display: inline-block;
-  background: rgba(55, 114, 207, 0.12);
-  color: var(--brand-tag);
-  border-radius: 6px;
-  padding: 0.3rem 0.7rem;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f5f5f7;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 9999px;
+  padding: 0.3rem 0.85rem;
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 1rem;
 }
 
@@ -480,15 +634,19 @@ select:focus-visible {
   min-height: 72px;
   padding: 0 2.5rem;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.start-btn:hover {
+  background: var(--primary-press);
 }
 .start-btn:active {
-  background: #1c1c1e;
+  background: var(--primary-press);
+  transform: scale(0.97);
 }
 .start-hint {
   color: var(--text-secondary);
   margin: 1rem 0 0;
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 
 /* Demo Mode scene card (scripted, clearly labelled simulation). */
@@ -503,8 +661,8 @@ select:focus-visible {
   justify-content: center;
   gap: 0.75rem;
   background:
-    radial-gradient(circle at 30% 20%, rgba(0, 212, 164, 0.1), transparent 60%),
-    radial-gradient(circle at 70% 80%, rgba(135, 168, 200, 0.15), transparent 60%),
+    radial-gradient(circle at 30% 20%, rgba(0, 102, 204, 0.07), transparent 60%),
+    radial-gradient(circle at 70% 80%, rgba(29, 29, 31, 0.06), transparent 60%),
     var(--bg-secondary);
 }
 .demo-scene.alert-critical {
@@ -590,7 +748,7 @@ select:focus-visible {
   inset: 0;
   pointer-events: none;
   z-index: 50;
-  box-shadow: inset 0 0 0 6px var(--critical), inset 0 0 120px rgba(212, 86, 86, 0.35);
+  box-shadow: inset 0 0 0 6px var(--critical), inset 0 0 120px rgba(215, 0, 21, 0.35);
   animation: flashfade 1.1s ease-out forwards;
 }
 @keyframes flashfade {
@@ -677,7 +835,8 @@ select:focus-visible {
   z-index: 2;
 }
 
-/* Alert banner — colour-coded by danger level, extra-large text */
+/* Alert banner — colour-coded by danger level, extra-large text.
+   The uppercase level label means status never relies on color alone. */
 .alert-banner {
   margin-top: 1rem;
   border-radius: 12px;
@@ -686,19 +845,19 @@ select:focus-visible {
 }
 .alert-critical {
   border-color: var(--critical);
-  background: rgba(212, 86, 86, 0.1);
+  background: rgba(215, 0, 21, 0.08);
 }
 .alert-warning {
   border-color: var(--warning);
-  background: rgba(195, 125, 13, 0.1);
+  background: rgba(178, 80, 0, 0.08);
 }
 .alert-normal {
   border-color: var(--normal);
-  background: rgba(55, 114, 207, 0.1);
+  background: rgba(0, 102, 204, 0.08);
 }
 .alert-clear {
   border-color: var(--clear);
-  background: rgba(27, 166, 115, 0.1);
+  background: rgba(29, 138, 78, 0.08);
 }
 .alert-level {
   display: inline-block;
@@ -858,7 +1017,7 @@ input[type="range"] {
 }
 .switch-on .switch-knob {
   transform: translateX(24px);
-  background: var(--primary);
+  background: #ffffff;
   border-color: transparent;
 }
 
@@ -898,7 +1057,7 @@ input[type="range"] {
 }
 
 .error-box {
-  background: rgba(212, 86, 86, 0.08);
+  background: rgba(215, 0, 21, 0.07);
   border: 1px solid var(--critical);
   border-radius: 12px;
   padding: 1.25rem;
@@ -1082,23 +1241,35 @@ html[data-textsize="xl"] .settings-toggle {
 @media (max-width: 760px) {
   .hero {
     grid-template-columns: 1fr;
-    padding: 2.25rem 1.25rem;
+    padding: 2.5rem 1.25rem;
   }
   .phone-mockup {
     max-width: 300px;
+  }
+  .section-tint {
+    padding: 2rem 1.25rem;
   }
   .landing-header nav .nav-link {
     display: none;
   }
 }
 
-/* Respect users who prefer no motion: disable pulse + danger flash. */
+/* Respect users who prefer no motion: disable pulse, flash, and
+   press-scale transforms. */
 @media (prefers-reduced-motion: reduce) {
   .pill-dot {
     animation: none;
   }
   .danger-flash {
     display: none;
+  }
+  .btn-primary:active,
+  .btn-secondary:active,
+  .start-btn:active,
+  .vb-mic-button:active,
+  .ctl-btn:active,
+  .sos-button:active {
+    transform: none;
   }
 }
 
@@ -1113,7 +1284,7 @@ html[data-textsize="xl"] .settings-toggle {
 
 .vb-hint {
   color: var(--text-secondary);
-  font-size: 0.9375rem;
+  font-size: 1.0625rem;
   line-height: 1.5;
 }
 
@@ -1129,10 +1300,16 @@ html[data-textsize="xl"] .settings-toggle {
   border: none;
   background: var(--primary);
   color: var(--on-primary);
-  font-size: 1.05rem;
+  font-size: 1.0625rem;
   font-weight: 600;
   min-height: 56px;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.vb-mic-button:hover {
+  background: var(--primary-press);
+}
+.vb-mic-button:active {
+  transform: scale(0.97);
 }
 .vb-mic-button:disabled {
   opacity: 0.5;
@@ -1151,19 +1328,19 @@ html[data-textsize="xl"] .settings-toggle {
   font-size: 1.05rem;
 }
 
-/* Answer box — soft mint confirmation surface. */
+/* Answer box — soft blue info surface. */
 .vb-answer-box {
   margin-top: 1rem;
   padding: 1.1rem;
-  background: rgba(0, 212, 164, 0.07);
+  background: rgba(0, 102, 204, 0.06);
   border: 1px solid var(--accent-deep);
   border-radius: 12px;
-  font-size: 1rem;
-  line-height: 1.6;
+  font-size: 1.0625rem;
+  line-height: 1.55;
   white-space: pre-line;
 }
 .vb-answer-box.vb-warn {
-  background: rgba(195, 125, 13, 0.07);
+  background: rgba(178, 80, 0, 0.07);
   border-color: var(--warning);
 }
 
@@ -1198,10 +1375,10 @@ html[data-textsize="xl"] .settings-toggle {
 .vb-missing-list {
   margin-top: 0.85rem;
   padding: 0.85rem 1rem;
-  background: rgba(195, 125, 13, 0.08);
+  background: rgba(178, 80, 0, 0.07);
   border: 1px solid var(--warning);
   border-radius: 12px;
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
   color: var(--text-primary);
 }
 
@@ -1297,7 +1474,7 @@ html[data-textsize="xl"] .settings-toggle {
 }
 .guide-step-current .guide-step-number {
   background: var(--accent);
-  color: var(--primary);
+  color: #ffffff;
 }
 .guide-step h3 {
   font-size: 1rem;
@@ -1314,7 +1491,7 @@ html[data-textsize="xl"] .settings-toggle {
   margin-top: 0.5rem;
   padding: 0.35rem 0.7rem;
   border-radius: 6px;
-  background: rgba(195, 125, 13, 0.1);
+  background: rgba(178, 80, 0, 0.09);
   border: 1px solid var(--warning);
   color: var(--text-primary);
   font-size: 0.85rem;
@@ -1438,7 +1615,7 @@ html[data-textsize="xl"] .settings-toggle {
   padding: 0.15rem 0.6rem;
 }
 .assist-live {
-  background: rgba(0, 212, 164, 0.15);
+  background: rgba(0, 102, 204, 0.12);
   color: var(--accent-deep);
 }
 .assist-soon {
@@ -1530,10 +1707,10 @@ html[data-textsize="xl"] .settings-toggle {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  background: var(--primary);
-  color: var(--on-primary);
-  border-radius: 16px;
-  padding: 1.5rem;
+  background: var(--surface-dark);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 1.75rem;
   margin: 1rem 0 2rem;
   text-decoration: none;
   min-height: 88px;
@@ -1545,17 +1722,17 @@ html[data-textsize="xl"] .settings-toggle {
 .access-banner-title {
   font-size: 1.5rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
 }
 .access-banner-sub {
-  color: #b3b3b3;
-  font-size: 0.9rem;
-  line-height: 1.45;
+  color: #c7c7cc;
+  font-size: 0.9375rem;
+  line-height: 1.5;
 }
 .access-banner-cta {
   margin-top: 0.5rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-soft);
 }
 .access-start {
   width: 100%;
@@ -1675,10 +1852,10 @@ html[data-textsize="xl"] .settings-toggle {
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--surface-dark);
+  color: #ffffff;
   padding: 0.6rem 1rem;
-  font-size: 0.92rem;
+  font-size: 0.95rem;
 }
 .found-banner-text {
   flex: 1;
@@ -1686,7 +1863,7 @@ html[data-textsize="xl"] .settings-toggle {
 }
 .found-banner-call {
   background: var(--accent);
-  color: var(--primary);
+  color: #ffffff;
   font-weight: 700;
   text-decoration: none;
   border-radius: 9999px;

@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import SiteHeader from "@/components/SiteHeader";
+
 function IconEye() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="feature-icon">
@@ -40,7 +42,7 @@ const FEATURES = [
   {
     icon: <IconEye />,
     title: "Sees 2 metres ahead",
-    body: "Your phone camera sends a frame every 2 seconds. Claude Vision describes only what matters: stairs, vehicles, pits, poles, people.",
+    body: "Your phone camera sends a frame every 2 seconds. AI vision describes only what matters: stairs, vehicles, pits, poles, people.",
   },
   {
     icon: <IconLanguages />,
@@ -87,39 +89,7 @@ const STATS = [
 export default function LandingPage() {
   return (
     <main className="landing-page">
-      <header className="landing-header">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="PathFinder" className="header-logo" />
-        <nav aria-label="Main navigation">
-          <a href="#how" className="nav-link">
-            How it works
-          </a>
-          <Link href="/access" className="nav-link" style={{ fontWeight: 600 }}>
-            Access Mode
-          </Link>
-          <Link href="/assist" className="nav-link">
-            Assistive tools
-          </Link>
-          <Link href="/guide" className="nav-link">
-            Guide
-          </Link>
-          <Link href="/ask" className="nav-link">
-            Ask
-          </Link>
-          <Link href="/document" className="nav-link">
-            Documents
-          </Link>
-          <Link href="/grievance" className="nav-link">
-            Complaints
-          </Link>
-          <Link href="/impact" className="nav-link">
-            Impact
-          </Link>
-          <Link href="/navigate" className="btn-primary">
-            Start Navigating
-          </Link>
-        </nav>
-      </header>
+      <SiteHeader />
 
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
@@ -211,7 +181,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="features" aria-label="New assistive tools">
+      <section className="features section-tint" aria-label="New assistive tools">
         <h2 className="section-title">New: serving more communities</h2>
         <div className="features-grid">
           <article className="feature-card">
@@ -238,7 +208,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="features" aria-label="Beyond navigation">
+      <section className="features section-tint" aria-label="Beyond navigation">
         <h2 className="section-title">More than navigation: government services, spoken</h2>
         <div className="features-grid">
           <article className="feature-card">

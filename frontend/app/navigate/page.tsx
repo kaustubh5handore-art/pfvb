@@ -389,7 +389,7 @@ export default function NavigatePage() {
           ← Home
         </Link>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/mark.png" alt="PathFinder" className="navigate-logo" />
+        <img src="/logo.png" alt="PathFinder" className="navigate-logo" />
         <span
           className={`status-pill ${active ? "pill-live" : "pill-paused"}`}
           role="status"
