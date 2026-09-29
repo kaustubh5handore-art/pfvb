@@ -2110,9 +2110,13 @@ html[data-reducemotion] .skeleton {
   gap: 0.5rem;
   padding: 0.75rem;
   border-top: 1px solid var(--border-soft);
+  /* The text input's intrinsic min-width would push the send button off
+     screen at 320px — let it shrink instead. */
+  min-width: 0;
 }
 .dora-input {
   flex: 1;
+  min-width: 0;
   min-height: 48px;
   border: 1px solid var(--border);
   border-radius: 9999px;
