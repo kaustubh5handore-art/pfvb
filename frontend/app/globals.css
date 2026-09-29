@@ -775,7 +775,7 @@ html[data-contrast] .site-header {
 /* ---------- Read-aloud floating control ---------- */
 .readaloud {
   position: fixed;
-  bottom: 1rem;
+  bottom: 4.5rem; /* above the offline banner when it appears */
   right: 1rem;
   z-index: 60;
 }
@@ -1509,10 +1509,11 @@ html[data-textsize="xl"] .settings-toggle {
   }
 }
 
-/* Respect users who prefer no motion: disable pulse, flash, and
-   press-scale transforms. */
+/* Respect users who prefer no motion: disable pulse, shimmer, flash, and
+   press animation — via the OS setting OR the manual toggle. */
 @media (prefers-reduced-motion: reduce) {
-  .pill-dot {
+  .pill-dot,
+  .skeleton {
     animation: none;
   }
   .danger-flash {
@@ -1526,6 +1527,10 @@ html[data-textsize="xl"] .settings-toggle {
   .sos-button:active {
     transform: none;
   }
+}
+html[data-reducemotion] .pill-dot,
+html[data-reducemotion] .skeleton {
+  animation: none;
 }
 
 /* ---------- VoiceBridge pages (Ask / Document / Grievance) ---------- */
@@ -2281,6 +2286,26 @@ html[data-textsize="xl"] .settings-toggle {
   font-size: 0.875rem;
   font-style: italic;
   margin: 0.75rem 0 0;
+}
+
+/* Offline indication — calm, text-first, no animation. */
+.offline-banner {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--surface-dark);
+  color: #ffffff;
+  padding: 0.6rem 1rem;
+  font-size: 0.9375rem;
+  border-top: 2px solid var(--warning);
+}
+.offline-banner-text {
+  flex: 1;
 }
 
 /* ===== Access Mode (/access) ===== */

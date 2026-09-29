@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { GeistMono } from "geist/font/mono";
 import FoundBanner from "@/components/FoundBanner";
+import OfflineBanner from "@/components/OfflineBanner";
 import ReadAloudWidget from "@/components/ReadAloudWidget";
 import "./globals.css";
 
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to main content
         </a>
         <FoundBanner />
+        <OfflineBanner />
         {/* Skip-link target: focusable so keyboard/screen-reader users land
             at the start of the page content, past the header. */}
         <div id="main-content" tabIndex={-1}>
