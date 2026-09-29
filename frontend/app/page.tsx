@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import AccessibilityOnboarding from "@/components/AccessibilityOnboarding";
 import SiteHeader from "@/components/SiteHeader";
 
 function IconEye() {
@@ -91,8 +92,7 @@ export default function LandingPage() {
     <main className="landing-page">
       <SiteHeader />
 
-      <section className="hero" aria-labelledby="hero-title">
-        <div className="hero-copy">
+      <section className="hero" aria-labelledby="hero-title">        <div className="hero-copy">
           <span className="badge">Accessible India · CodeMyFYP Hack26</span>
           <h1 id="hero-title">
             6 crore visually impaired Indians.
@@ -129,6 +129,8 @@ export default function LandingPage() {
           />
         </div>
       </section>
+
+      <AccessibilityOnboarding />
 
       <section className="stats-strip" aria-label="PathFinder in numbers">
         {STATS.map((stat) => (

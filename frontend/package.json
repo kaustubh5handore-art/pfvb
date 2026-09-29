@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "a11y": "node scripts/a11y-check.mjs"
   },
   "dependencies": {
     "geist": "^1.7.2",

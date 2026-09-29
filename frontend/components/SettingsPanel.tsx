@@ -25,8 +25,13 @@ const RELEVANT_PREFIXES: Record<string, string[]> = {
 };
 
 /**
- * Accessibility settings: voice choice, high contrast, text size,
- * speech speed, and vibration/sound alert feedback. Collapsible.
+ * Accessibility Control Center editor: voice choice, high contrast, text
+ * size, speech speed, vibration/sound feedback, reading aids (dyslexia
+ * text, letter/line spacing), vision & motion (grayscale, reduce motion,
+ * sensory mode, focus mode), and interaction (bigger targets, simple
+ * mode, confirmation mode, read-aloud). Collapsible; single source of
+ * truth is lib/settings.ts — this panel is embedded on feature pages
+ * AND rendered full-width on /settings.
  */
 export default function SettingsPanel({ settings, onChange, language }: SettingsPanelProps) {
   const [open, setOpen] = useState(false);
@@ -188,6 +193,202 @@ export default function SettingsPanel({ settings, onChange, language }: Settings
               aria-labelledby="feedback-label"
               className={`switch ${settings.alertFeedback ? "switch-on" : ""}`}
               onClick={() => onChange({ alertFeedback: !settings.alertFeedback })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <h3 className="settings-group-title">Reading</h3>
+
+          <div className="setting-row">
+            <span id="dyslexia-label">
+              Dyslexia-friendly text
+              <span className="setting-sub">
+                Wider spacing and a rounded, widely installed font
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.dyslexiaFont}
+              aria-labelledby="dyslexia-label"
+              className={`switch ${settings.dyslexiaFont ? "switch-on" : ""}`}
+              onClick={() => onChange({ dyslexiaFont: !settings.dyslexiaFont })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="letterspacing-label">Extra letter spacing</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.letterSpacing}
+              aria-labelledby="letterspacing-label"
+              className={`switch ${settings.letterSpacing ? "switch-on" : ""}`}
+              onClick={() => onChange({ letterSpacing: !settings.letterSpacing })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="linespacing-label">Extra line spacing</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.lineSpacing}
+              aria-labelledby="linespacing-label"
+              className={`switch ${settings.lineSpacing ? "switch-on" : ""}`}
+              onClick={() => onChange({ lineSpacing: !settings.lineSpacing })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <h3 className="settings-group-title">Vision &amp; motion</h3>
+
+          <div className="setting-row">
+            <span id="grayscale-label">
+              Grayscale
+              <span className="setting-sub">Remove all color from the interface</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.grayscale}
+              aria-labelledby="grayscale-label"
+              className={`switch ${settings.grayscale ? "switch-on" : ""}`}
+              onClick={() => onChange({ grayscale: !settings.grayscale })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="reducemotion-label">
+              Reduce motion
+              <span className="setting-sub">No flashes, pulses, or press animation</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.reduceMotion}
+              aria-labelledby="reducemotion-label"
+              className={`switch ${settings.reduceMotion ? "switch-on" : ""}`}
+              onClick={() => onChange({ reduceMotion: !settings.reduceMotion })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="sensory-label">
+              Sensory-friendly (quiet) mode
+              <span className="setting-sub">
+                Calmest possible interface — everything still works
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.sensoryMode}
+              aria-labelledby="sensory-label"
+              className={`switch ${settings.sensoryMode ? "switch-on" : ""}`}
+              onClick={() => onChange({ sensoryMode: !settings.sensoryMode })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="focusmode-label">
+              Focus mode
+              <span className="setting-sub">Hide decoration, narrow the page</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.focusMode}
+              aria-labelledby="focusmode-label"
+              className={`switch ${settings.focusMode ? "switch-on" : ""}`}
+              onClick={() => onChange({ focusMode: !settings.focusMode })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <h3 className="settings-group-title">Interaction</h3>
+
+          <div className="setting-row">
+            <span id="bigtargets-label">
+              Larger buttons and targets
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.bigTargets}
+              aria-labelledby="bigtargets-label"
+              className={`switch ${settings.bigTargets ? "switch-on" : ""}`}
+              onClick={() => onChange({ bigTargets: !settings.bigTargets })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="simple-label">
+              Simple mode
+              <span className="setting-sub">
+                Larger text, bigger buttons, calmer layout
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.simpleMode}
+              aria-labelledby="simple-label"
+              className={`switch ${settings.simpleMode ? "switch-on" : ""}`}
+              onClick={() => onChange({ simpleMode: !settings.simpleMode })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="confirm-label">
+              Confirmation mode
+              <span className="setting-sub">
+                High-stakes actions ask before doing anything
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.confirmMode}
+              aria-labelledby="confirm-label"
+              className={`switch ${settings.confirmMode ? "switch-on" : ""}`}
+              onClick={() => onChange({ confirmMode: !settings.confirmMode })}
+            >
+              <span className="switch-knob" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="setting-row">
+            <span id="readaloud-label">
+              Read-aloud button
+              <span className="setting-sub">
+                Floating control that reads the page out loud
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.readAloud}
+              aria-labelledby="readaloud-label"
+              className={`switch ${settings.readAloud ? "switch-on" : ""}`}
+              onClick={() => onChange({ readAloud: !settings.readAloud })}
             >
               <span className="switch-knob" aria-hidden="true" />
             </button>

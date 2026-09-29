@@ -9,6 +9,18 @@ export interface Settings {
   alertFeedback: boolean; // vibration + earcon on danger cues
   voiceURI: string | null; // user-chosen browser TTS voice; null = auto-match
   cloudVoice: boolean; // prefer server-side native-speaker voices (Sarvam)
+  // --- Accessibility Control Center (Phase: a11y expansion) ---
+  dyslexiaFont: boolean; // readable spacing-forward font stack (no bundled font claimed)
+  letterSpacing: boolean; // extra letter spacing
+  lineSpacing: boolean; // extra line height
+  grayscale: boolean; // remove color entirely
+  bigTargets: boolean; // larger interactive targets everywhere
+  reduceMotion: boolean; // manual reduce-motion (OR'd with the OS preference)
+  sensoryMode: boolean; // quiet mode: no flash/pulse/shimmer, calmed decoration
+  focusMode: boolean; // declutter: hide decorative imagery, narrower column
+  simpleMode: boolean; // senior/simplified emphasis: larger text + targets + calm
+  readAloud: boolean; // show the floating read-aloud control
+  confirmMode: boolean; // high-stakes actions require explicit confirmation
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -18,6 +30,17 @@ export const DEFAULT_SETTINGS: Settings = {
   alertFeedback: true,
   voiceURI: null,
   cloudVoice: true,
+  dyslexiaFont: false,
+  letterSpacing: false,
+  lineSpacing: false,
+  grayscale: false,
+  bigTargets: false,
+  reduceMotion: false,
+  sensoryMode: false,
+  focusMode: false,
+  simpleMode: false,
+  readAloud: false,
+  confirmMode: false,
 };
 
 const STORAGE_KEY = "pathfinder_settings";
@@ -33,12 +56,28 @@ function loadSettings(): Settings {
   }
 }
 
+/** Boolean settings mirrored onto <html> data attributes for CSS theming. */
+const BOOL_ATTRS: Array<[keyof Settings, string]> = [
+  ["highContrast", "data-contrast"],
+  ["dyslexiaFont", "data-dyslexia"],
+  ["letterSpacing", "data-letterspacing"],
+  ["lineSpacing", "data-linespacing"],
+  ["grayscale", "data-grayscale"],
+  ["bigTargets", "data-bigtargets"],
+  ["reduceMotion", "data-reducemotion"],
+  ["sensoryMode", "data-sensory"],
+  ["focusMode", "data-focusmode"],
+  ["simpleMode", "data-simple"],
+];
+
 /** Applies settings to <html> data attributes that drive CSS theming. */
 function applyToDocument(settings: Settings) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  if (settings.highContrast) root.setAttribute("data-contrast", "high");
-  else root.removeAttribute("data-contrast");
+  for (const [key, attr] of BOOL_ATTRS) {
+    if (settings[key]) root.setAttribute(attr, "1");
+    else root.removeAttribute(attr);
+  }
   root.setAttribute("data-textsize", settings.textSize);
 }
 

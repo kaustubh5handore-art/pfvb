@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
+import { useSettings } from "@/lib/settings";
+
 /**
  * /sos — one-tap emergency help for users with any disability.
  *
@@ -24,10 +26,12 @@ interface Contact {
 export default function SosPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [open, setOpen] = useState(false);
+  const [armed, setArmed] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locError, setLocError] = useState<string | null>(null);
+  const [settings] = useSettings();
 
   useEffect(() => {
     try {
@@ -94,17 +98,36 @@ export default function SosPage() {
         </p>
 
         {!open ? (
-          <button
-            type="button"
-            className="sos-button"
-            onClick={() => {
-              setOpen(true);
-              shareLocation();
-            }}
-            aria-label="Open emergency help panel"
-          >
-            SOS
-          </button>
+          <>
+            <button
+              type="button"
+              className={`sos-button ${armed ? "sos-armed" : ""}`}
+              onClick={() => {
+                // Confirmation mode (Accessibility Center): the giant button
+                // is armed first, then pressed again — no accidental
+                // activations for users with tremor or accidental touches.
+                if (settings.confirmMode && !armed) {
+                  setArmed(true);
+                  return;
+                }
+                setArmed(false);
+                setOpen(true);
+                shareLocation();
+              }}
+              aria-label={
+                armed
+                  ? "Press again to open the emergency help panel"
+                  : "Open emergency help panel"
+              }
+            >
+              SOS
+            </button>
+            {armed && (
+              <span className="sos-armed-note" role="alert">
+                Press SOS again to open your emergency contacts.
+              </span>
+            )}
+          </>
         ) : (
           <div className="sos-panel" role="alertdialog" aria-label="Emergency contacts">
             <p className="sos-title">Tap a person to call or message them</p>

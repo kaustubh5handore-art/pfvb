@@ -43,7 +43,7 @@
 }
 
 /* High-contrast accessibility theme (toggle in Accessibility settings). */
-html[data-contrast="high"] {
+html[data-contrast] {
   --bg-primary: #000000;
   --bg-secondary: #0a0a0a;
   --bg-card: #111111;
@@ -87,6 +87,127 @@ h2,
 h3 {
   font-weight: 600;
   letter-spacing: -0.022em;
+}
+
+/* ---------- Skip link + main focus target ---------- */
+.skip-link {
+  position: absolute;
+  top: -48px;
+  left: 0.75rem;
+  z-index: 200;
+  background: var(--primary);
+  color: var(--on-primary);
+  padding: 0.75rem 1.25rem;
+  border-radius: 0 0 12px 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.skip-link:focus-visible {
+  top: 0;
+}
+#main-content:focus-visible {
+  outline: none; /* the skip link itself is the visible indicator */
+}
+
+/* ---------- Accessibility Control Center attribute themes ---------- */
+
+/* Dyslexia-friendly reading: spacing-forward stack of widely installed
+   faces (no bundled font is claimed as "dyslexia-specific"). */
+html[data-dyslexia] body {
+  font-family: Verdana, "Comic Sans MS", "Segoe UI", -apple-system, sans-serif;
+  letter-spacing: 0.03em;
+  word-spacing: 0.12em;
+}
+
+html[data-letterspacing] body {
+  letter-spacing: 0.05em;
+}
+
+html[data-linespacing] body {
+  line-height: 1.9;
+}
+
+/* Grayscale: applied at the root so every surface loses color at once. */
+html[data-grayscale] {
+  filter: grayscale(1);
+}
+
+/* Larger interactive targets across the whole system. */
+html[data-bigtargets] .btn-primary,
+html[data-bigtargets] .btn-secondary,
+html[data-bigtargets] .ctl-btn,
+html[data-bigtargets] .language-option,
+html[data-bigtargets] .nav-link,
+html[data-bigtargets] .menu-button,
+html[data-bigtargets] .settings-toggle,
+html[data-bigtargets] .vb-mic-button,
+html[data-bigtargets] .segment,
+html[data-bigtargets] .start-btn {
+  min-height: 60px;
+}
+html[data-bigtargets] .btn-primary,
+html[data-bigtargets] .btn-secondary {
+  padding: 0.85rem 1.5rem;
+}
+
+/* Manual reduce-motion — same calm rules as the OS-level media query,
+   available to users whose assistive tech or browser hides that setting. */
+html[data-reducemotion] .pill-dot,
+html[data-reducemotion] .skeleton {
+  animation: none;
+}
+html[data-reducemotion] .danger-flash {
+  display: none;
+}
+html[data-reducemotion] .btn-primary:active,
+html[data-reducemotion] .btn-secondary:active,
+html[data-reducemotion] .start-btn:active,
+html[data-reducemotion] .vb-mic-button:active,
+html[data-reducemotion] .ctl-btn:active,
+html[data-reducemotion] .sos-button:active {
+  transform: none;
+}
+
+/* Sensory-friendly (quiet) mode: no flash, no pulse, no shimmer,
+   calmed decoration. */
+html[data-sensory] .pill-dot,
+html[data-sensory] .skeleton {
+  animation: none;
+}
+html[data-sensory] .danger-flash {
+  display: none;
+}
+html[data-sensory] .demo-emoji {
+  font-size: 2rem;
+}
+html[data-sensory] .phone-mockup {
+  box-shadow: none;
+}
+
+/* Focus mode: hide decorative imagery and narrow the reading column. */
+html[data-focusmode] .phone-mockup,
+html[data-focusmode] .demo-emoji,
+html[data-focusmode] .transport-emoji {
+  display: none;
+}
+html[data-focusmode] main {
+  max-width: 620px;
+}
+
+/* Simple / senior emphasis: larger text and targets, stronger hairlines. */
+html[data-simple] body {
+  font-size: 1.1875rem;
+}
+html[data-simple] .btn-primary,
+html[data-simple] .btn-secondary {
+  min-height: 56px;
+}
+html[data-simple] .setting-row,
+html[data-simple] .vb-field {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem;
 }
 
 main {
@@ -252,7 +373,6 @@ select:focus-visible {
   height: 40px;
   width: auto;
   display: block;
-  margin-right: auto;
   border-radius: 8px;
   border: 1px solid var(--border-soft);
 }
@@ -273,7 +393,7 @@ select:focus-visible {
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid var(--border-soft);
 }
-html[data-contrast="high"] .site-header {
+html[data-contrast] .site-header {
   background: #000000; /* opaque in high-contrast mode */
 }
 .site-header-row {
@@ -597,7 +717,120 @@ html[data-contrast="high"] .site-header {
   font-size: 1.25rem;
   margin: 0;
   margin-right: auto;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
+}
+
+/* ---------- Onboarding preset chooser ---------- */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 1.1rem;
+  min-height: 88px;
+  font-size: 1rem;
+  color: var(--text-primary);
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.preset-card:hover,
+.preset-card:focus-visible,
+.preset-card[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-mint);
+}
+.preset-card[aria-pressed="true"] {
+  border-width: 2px;
+}
+.preset-icon {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.preset-label {
+  font-weight: 600;
+}
+.preset-desc {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.preset-note {
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  margin: 0.5rem 0 0;
+}
+
+/* ---------- Read-aloud floating control ---------- */
+.readaloud {
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  z-index: 60;
+}
+.readaloud-btn {
+  min-height: 48px;
+  padding: 0.7rem 1.1rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-dark);
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+}
+.readaloud-btn:hover {
+  background: #000000;
+}
+.readaloud-active {
+  background: var(--critical);
+  border-color: var(--critical);
+}
+
+/* ---------- Accessibility Center feature list ---------- */
+.a11y-feature-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.a11y-feature-list li {
+  background: var(--bg-card);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  line-height: 1.5;
+}
+.a11y-feature-list a {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+/* Visually hidden but available to screen readers. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 .back-link {
   color: var(--text-secondary);
@@ -1380,10 +1613,10 @@ html[data-textsize="xl"] .settings-toggle {
   display: block;
   font-weight: 600;
   color: var(--text-secondary);
-  font-size: 0.6875rem;
-  margin-bottom: 0.25rem;
+  font-size: 0.8125rem; /* 13px — readable minimum for low-vision users */
+  margin-bottom: 0.3rem;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
 }
 .vb-field-value {
   padding: 0.65rem 0.85rem;
@@ -1722,6 +1955,24 @@ html[data-textsize="xl"] .settings-toggle {
   color: var(--text-primary);
   font-size: 1rem;
   min-height: 48px;
+}
+
+/* SOS confirmation mode (armed state) — accidental-activation guard. */
+.sos-armed-note {
+  display: block;
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--warning);
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+}
+.sos-button.sos-armed {
+  background: var(--warning);
+  border-color: var(--warning);
+  font-size: 2rem;
+  letter-spacing: 0.05em;
 }
 
 /* ===== Access Mode (/access) ===== */
