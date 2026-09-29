@@ -34,7 +34,7 @@ const RULES: IntentRule[] = [
     build: () => doraActions.startGrievance(),
   },
   {
-    keywords: ["navigate", "navigate", "take me", "walk", "directions", "camera", "path", "नेविगेट", "रास्ता", "रास्ता", "வழி"],
+    keywords: ["navigate", "navigation", "navigate", "take me", "walk", "directions", "camera", "path", "नेविगेट", "रास्ता", "रास्ता", "வழி"],
     build: () => doraActions.navigateTo(),
   },
   {
@@ -78,7 +78,7 @@ const RULES: IntentRule[] = [
     build: () => doraActions.openFeature("/jobs"),
   },
   {
-    keywords: ["what can you do", "all features", "all options", "everything", "सब कुछ"],
+    keywords: ["what can you do", "what can i do", "what can dora do", "all features", "all options", "everything", "सब कुछ"],
     build: () => doraActions.openAssist(),
   },
   {
@@ -180,10 +180,16 @@ function normalize(text: string): string {
   return text.toLowerCase().trim().replace(/\s+/g, " ");
 }
 
-/** Safe intents that stay valid even inside a question ("is there an
- *  emergency button?") — everything else yields to Ask when the
- *  utterance is question-shaped ("What documents do I need?"). */
-const SAFETY_INTENT_TYPES = new Set(["open_sos", "show_help", "open_settings", "go_back"]);
+/** Intents that stay valid even inside a question ("How do I get
+ *  emergency help?", "What can I do?") — everything else yields to Ask
+ *  when the utterance is question-shaped. */
+const QUESTION_SAFE_TYPES = new Set([
+  "open_sos",
+  "show_help",
+  "open_settings",
+  "go_back",
+  "open_assist", // "What can I do?" is a capability question → the directory answers it
+]);
 
 function isQuestionShaped(text: string): boolean {
   return (
@@ -225,7 +231,7 @@ export function matchIntent(rawText: string): DoraAction | null {
   }
   if (best) {
     const action = best.rule.build();
-    if (!questionShaped || SAFETY_INTENT_TYPES.has(action.type)) {
+    if (!questionShaped || QUESTION_SAFE_TYPES.has(action.type)) {
       return action;
     }
   }
@@ -246,7 +252,7 @@ export function matchIntent(rawText: string): DoraAction | null {
         if (Math.abs(word.length - keyword.length) > FUZZY_DISTANCE) continue;
         if (levenshtein(word, keyword) <= FUZZY_DISTANCE) {
           const action = rule.build();
-          if (questionShaped && !SAFETY_INTENT_TYPES.has(action.type)) continue;
+          if (questionShaped && !QUESTION_SAFE_TYPES.has(action.type)) continue;
           return action;
         }
       }
