@@ -65,9 +65,12 @@ export default function AskPage() {
         {error && <p className="vb-hint">{error}</p>}
         {transcript && <div className="vb-transcript">“{transcript}”</div>}
         {loading && <p className="vb-hint">Thinking…</p>}
-        {apiError && <div className="vb-answer-box vb-warn">{apiError}</div>}
+        {apiError && <div className="vb-answer-box vb-warn" role="alert">{apiError}</div>}
         {answer && (
-          <div className={`vb-answer-box ${answer.risk_flag !== "low" ? "vb-warn" : ""}`}>
+          <div
+            className={`vb-answer-box ${answer.risk_flag !== "low" ? "vb-warn" : ""}`}
+            aria-live="polite"
+          >
             {answer.answer}
           </div>
         )}

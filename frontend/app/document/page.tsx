@@ -66,9 +66,12 @@ export default function DocumentPage() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {preview && <img className="vb-photo-preview" src={preview} alt="Document you photographed" />}
         {loading && <p className="vb-hint">Reading the document…</p>}
-        {error && <div className="vb-answer-box vb-warn">{error}</div>}
+        {error && <div className="vb-answer-box vb-warn" role="alert">{error}</div>}
         {guidance && (
-          <div className={`vb-answer-box ${guidance.risk_flag !== "low" ? "vb-warn" : ""}`}>
+          <div
+            className={`vb-answer-box ${guidance.risk_flag !== "low" ? "vb-warn" : ""}`}
+            aria-live="polite"
+          >
             {guidance.guidance}
           </div>
         )}

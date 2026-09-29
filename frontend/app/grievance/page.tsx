@@ -93,10 +93,10 @@ export default function GrievancePage() {
         {error && <p className="vb-hint">{error}</p>}
         {transcript && <div className="vb-transcript">“{transcript}”</div>}
         {loading && <p className="vb-hint">Preparing your complaint…</p>}
-        {apiError && <div className="vb-answer-box vb-warn">{apiError}</div>}
+        {apiError && <div className="vb-answer-box vb-warn" role="alert">{apiError}</div>}
 
         {result && (
-          <>
+          <div aria-live="polite">
             <div className="vb-field">
               <label>Department</label>
               <div className="vb-field-value">{result.ministry_or_department}</div>
@@ -121,7 +121,7 @@ export default function GrievancePage() {
             <button type="button" className="btn-secondary" style={{ marginTop: 12 }}>
               Copy for CPGRAMS submission
             </button>
-          </>
+          </div>
         )}
 
         <button

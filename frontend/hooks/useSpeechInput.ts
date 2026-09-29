@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Minimal ambient types - the DOM lib doesn't ship SpeechRecognition types.
 interface SpeechRecognitionResultLike {
@@ -72,6 +72,15 @@ export function useSpeechInput(language: string) {
   const stop = useCallback(() => {
     recognitionRef.current?.stop();
     setListening(false);
+  }, []);
+
+  // Release the microphone if the component unmounts mid-listening —
+  // otherwise the browser keeps the mic indicator on after leaving the page.
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+    };
   }, []);
 
   return { transcript, listening, error, start, stop, supported };
