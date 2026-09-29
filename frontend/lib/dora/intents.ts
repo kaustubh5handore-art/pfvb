@@ -1,0 +1,223 @@
+"use client";
+
+import { DoraAction, doraActions, DORA_LANGUAGES, DoraSettingKey } from "./actions";
+
+/**
+ * Deterministic intent matching for Dora — keyword tables first, then a
+ * Levenshtein fallback (same approach as the existing useVoiceCommands
+ * hook). NO LLM here: unmatched text falls through to the existing
+ * /api/ask endpoint by the caller, which has its own safety wrapping.
+ *
+ * Multilingual keywords cover the core intents in the four supported
+ * languages; longer free-form utterances match on contained keywords so
+ * "I want to file a complaint about the road" still resolves.
+ */
+
+/** Minimum length for fuzzy (Levenshtein) word matching. */
+const FUZZY_MIN_LENGTH = 4;
+/** Normalized token distance that still counts as a keyword match. */
+const FUZZY_DISTANCE = 1;
+
+interface IntentRule {
+  /** Any of these keywords/phrases (case-insensitive, contained) triggers. */
+  keywords: string[];
+  build: () => DoraAction;
+}
+
+const RULES: IntentRule[] = [
+  {
+    keywords: ["emergency", "sos", "help me now", "ambulance", "police", "मदद", "आपातकाल", "पुलिस", "मदत"],
+    build: () => doraActions.openSos(),
+  },
+  {
+    keywords: ["complaint", "grievance", "file a complaint", "शिकायत", "शिकायत", "तक्रार", "புகார்"],
+    build: () => doraActions.startGrievance(),
+  },
+  {
+    keywords: ["navigate", "navigate", "take me", "walk", "directions", "camera", "path", "नेविगेट", "रास्ता", "रास्ता", "வழி"],
+    build: () => doraActions.navigateTo(),
+  },
+  {
+    keywords: ["go to", "journey", "route to", "मैं जाना", "जाना है", "जायचंय"],
+    build: () => doraActions.openFeature("/journey"),
+  },
+  {
+    keywords: ["weather", "rain", "बारिश", "मौसम", "हवामान", "வானிலை"],
+    build: () => doraActions.openFeature("/weather"),
+  },
+  {
+    keywords: ["transport", "bus stop", "railway station", "atm", "hospital", "toilet", "बस स्टैंड", "स्टेशन", "स्टेशन"],
+    build: () => doraActions.openFeature("/transport"),
+  },
+  {
+    keywords: ["read document", "read this", "document", "photo", "इसे पढ़ो", "दस्तावेज़", "दस्तावेज", "दस्तऐवज", "ஆவண"],
+    build: () => doraActions.openFeature("/document"),
+  },
+  {
+    keywords: ["money", "note", "banknote", "currency", "पैसे", "नोट", "नोट"],
+    build: () => doraActions.openFeature("/money"),
+  },
+  {
+    keywords: ["simplify", "simpler words", "explain simply", "सरल"],
+    build: () => doraActions.openFeature("/simplify"),
+  },
+  {
+    keywords: ["captions", "caption", "subtitle", "कैप्शन", "कैप्शन"],
+    build: () => doraActions.openFeature("/captions"),
+  },
+  {
+    keywords: ["sound alert", "doorbell", "alarm", "घंटी", "अलार्म"],
+    build: () => doraActions.openFeature("/sound"),
+  },
+  {
+    keywords: ["remind", "reminder", "याद", "रिमाइंडर"],
+    build: () => doraActions.openFeature("/reminders"),
+  },
+  {
+    keywords: ["jobs", "job", "work", "mgnrega", "नौकरी", "काम", "नोकरी"],
+    build: () => doraActions.openFeature("/jobs"),
+  },
+  {
+    keywords: ["what can you do", "all features", "all options", "everything", "सब कुछ"],
+    build: () => doraActions.openAssist(),
+  },
+  {
+    keywords: ["access mode", "access", "एक्सेस", "एक्सेस"],
+    build: () => doraActions.openFeature("/access"),
+  },
+  {
+    keywords: ["settings", "preferences", "सेटिंग", "सेटिंग्ज", "सेटिंग्स"],
+    build: () => doraActions.openSettings(),
+  },
+  {
+    keywords: ["help", "मदद", "मदत", "உதவி"],
+    build: () => doraActions.showHelp(),
+  },
+  {
+    keywords: ["go back", "back", "पीछे", "मागे"],
+    build: () => doraActions.goBack(),
+  },
+  {
+    keywords: ["repeat", "say again", "फिर", "दोबारा", "पुन्हा"],
+    build: () => doraActions.repeatLast(),
+  },
+  {
+    keywords: ["stop", "quiet", "be quiet", "रुको", "चुप", "थांब"],
+    build: () => doraActions.stopSpeech(),
+  },
+  {
+    keywords: ["read aloud", "read the page", "read out"],
+    build: () => doraActions.readPageAloud(),
+  },
+];
+
+// Settings intents: "make the text bigger" / "high contrast" / "read aloud"…
+const SETTING_RULES: Array<{
+  keywords: string[];
+  key: DoraSettingKey;
+  value: boolean | string;
+  phrase: RegExp;
+}> = [
+  {
+    keywords: ["bigger text", "text bigger", "larger text", "increase text", "text size", "बड़ा टेक्स्ट", "मोठा मजकूर"],
+    key: "textSize",
+    value: "large",
+    phrase: /bigger|larger|increase/i,
+  },
+  {
+    keywords: ["high contrast", "contrast", "कंट्रास्ट"],
+    key: "highContrast",
+    value: true,
+    phrase: /on|enable|turn/i,
+  },
+  {
+    keywords: ["read aloud", "read the page"],
+    key: "readAloud",
+    value: true,
+    phrase: /turn on|enable|show/i,
+  },
+  {
+    keywords: ["bigger buttons", "large buttons", "बड़े बटन"],
+    key: "bigTargets",
+    value: true,
+    phrase: /bigger|larger|on/i,
+  },
+];
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const curr = [i];
+    for (let j = 1; j <= n; j++) {
+      curr[j] = Math.min(
+        prev[j] + 1,
+        curr[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+function normalize(text: string): string {
+  return text.toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Match free text to a Dora action. Returns null when nothing matches —
+ * the caller then falls back to the existing /api/ask for a real answer
+ * (never to a fabricated capability).
+ */
+export function matchIntent(rawText: string): DoraAction | null {
+  const text = normalize(rawText);
+  if (!text) return null;
+
+  // 1. Language change: "switch to hindi" / "भाषा हिंदी"
+  for (const lang of DORA_LANGUAGES) {
+    if (
+      (text.includes("language") || text.includes("भाषा") || text.includes("भाषा")) &&
+      text.includes(lang)
+    ) {
+      return doraActions.changeLanguage(lang);
+    }
+  }
+
+  // 2. Contained-keyword rules (longest phrase wins for precision).
+  let best: { rule: IntentRule; len: number } | null = null;
+  for (const rule of RULES) {
+    for (const keyword of rule.keywords) {
+      if (text.includes(keyword) && (!best || keyword.length > best.len)) {
+        best = { rule, len: keyword.length };
+      }
+    }
+  }
+  if (best) return best.rule.build();
+
+  // 3. Settings rules (phrase + keyword together).
+  for (const rule of SETTING_RULES) {
+    if (rule.keywords.some((k) => text.includes(k)) && rule.phrase.test(text)) {
+      return doraActions.changeSetting(rule.key, rule.value);
+    }
+  }
+
+  // 4. Fuzzy single-word fallback for close typos ("naviagte", "grevance").
+  const words = text.split(" ");
+  for (const rule of RULES) {
+    for (const keyword of rule.keywords) {
+      if (keyword.length < FUZZY_MIN_LENGTH || keyword.includes(" ")) continue;
+      for (const word of words) {
+        if (Math.abs(word.length - keyword.length) > FUZZY_DISTANCE) continue;
+        if (levenshtein(word, keyword) <= FUZZY_DISTANCE) {
+          return rule.build();
+        }
+      }
+    }
+  }
+
+  return null;
+}

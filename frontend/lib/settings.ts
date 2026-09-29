@@ -21,6 +21,10 @@ export interface Settings {
   simpleMode: boolean; // senior/simplified emphasis: larger text + targets + calm
   readAloud: boolean; // show the floating read-aloud control
   confirmMode: boolean; // high-stakes actions require explicit confirmation
+  // --- Dora (universal assistant) preferences ---
+  primaryLanguage: "hindi" | "marathi" | "tamil" | "english"; // ONE primary language
+  doraVoiceMode: boolean; // voice-first: Dora greets and listens on entry
+  interactionPreference: "voice" | "visual"; // set during onboarding
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -41,6 +45,9 @@ export const DEFAULT_SETTINGS: Settings = {
   simpleMode: false,
   readAloud: false,
   confirmMode: false,
+  primaryLanguage: "english",
+  doraVoiceMode: false,
+  interactionPreference: "visual",
 };
 
 const STORAGE_KEY = "pathfinder_settings";
@@ -79,6 +86,9 @@ function applyToDocument(settings: Settings) {
     else root.removeAttribute(attr);
   }
   root.setAttribute("data-textsize", settings.textSize);
+  // Screen readers pronounce page content per lang — set it from the
+  // user's ONE primary language (falls back to en when English).
+  root.setAttribute("lang", settings.primaryLanguage === "english" ? "en" : settings.primaryLanguage);
 }
 
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {

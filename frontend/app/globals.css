@@ -1975,6 +1975,129 @@ html[data-textsize="xl"] .settings-toggle {
   letter-spacing: 0.05em;
 }
 
+/* ===== Dora (universal assistant) identity ===== */
+/* Dora is visually distinct but built from the same tokens: dark header,
+   ink text, one interactive color, pill controls, text-first states. */
+.dora-panel {
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.dora-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--surface-dark);
+  color: #ffffff;
+  padding: 0.85rem 1.1rem;
+}
+.dora-name {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.dora-state {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #c7c7cc;
+}
+.dora-state.dora-listening,
+.dora-state.dora-processing {
+  color: #ffd60a;
+}
+.dora-state.dora-speaking {
+  color: #7ee2a8;
+}
+.dora-state.dora-error {
+  color: #ff8a8a;
+}
+.dora-body {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.dora-msg {
+  max-width: 88%;
+  padding: 0.7rem 0.9rem;
+  border-radius: 14px;
+  line-height: 1.5;
+  font-size: 1rem;
+}
+.dora-msg-dora {
+  align-self: flex-start;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-soft);
+}
+.dora-msg-user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.dora-msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-self: flex-start;
+}
+.dora-input-row {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border-soft);
+}
+.dora-input {
+  flex: 1;
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  padding: 0.6rem 1rem;
+  font-size: 1rem;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.dora-send {
+  min-height: 48px;
+  min-width: 48px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.dora-voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-soft);
+  border-radius: 9999px;
+  padding: 0.6rem 1rem;
+}
+.dora-launcher {
+  min-height: 48px;
+  padding: 0.6rem 1.1rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.dora-launcher:hover {
+  border-color: var(--text-secondary);
+}
+
 /* ===== Access Mode (/access) ===== */
 .access-banner {
   display: flex;
