@@ -30,14 +30,35 @@ const guides: ScreenGuide[] = [
   {
     route: "/",
     screenName: "Home",
-    purpose: "This is where you start — Dora, quick actions, and all PFVB tools.",
+    purpose:
+      "This is your PFVB home — Dora, quick actions, and your tools by category.",
     steps: [
-      "Use the Dora panel to say or type what you need.",
+      "Tell Dora what you need — say it or type it.",
       "Quick actions: Navigate, Ask, Grievance, and SOS.",
-      "Open a category card to see the tools inside it.",
+      "Your tools are grouped by category — Navigate, Read, Civic, Communicate, Assist.",
+      "The Accessibility Center adapts the whole app to you.",
     ],
-    canSay: ["Navigate", "Ask", "Emergency", "Help", "Open settings"],
-    actions: [doraActions.navigateTo(), doraActions.openAssist(), doraActions.openSettings()],
+    canSay: ["Navigate", "File a complaint", "Emergency", "Help", "Open settings"],
+    actions: [
+      doraActions.navigateTo(),
+      doraActions.startGrievance(),
+      doraActions.openAssist(),
+      doraActions.openSettings(),
+    ],
+  },
+  {
+    route: "/assist",
+    screenName: "Assistive tools",
+    purpose: "The complete PFVB directory, grouped by category.",
+    steps: [
+      "Navigate: walking, journeys, weather, transport.",
+      "Read & understand: documents, simplify, money.",
+      "Civic services: complaints, portal guides, jobs.",
+      "Communicate: captions and sound alerts.",
+      "Safety: SOS and finding your phone.",
+    ],
+    canSay: ["Open settings", "Go back", "Help"],
+    actions: [doraActions.openSettings(), doraActions.goBack()],
   },
   {
     route: "/navigate",
@@ -196,17 +217,6 @@ const guides: ScreenGuide[] = [
     ],
     canSay: ["Bigger text", "High contrast", "Help"],
     actions: [doraActions.changeSetting("textSize", "large"), doraActions.changeSetting("highContrast", true)],
-  },
-  {
-    route: "/assist",
-    screenName: "Assistive tools",
-    purpose: "The complete catalog of PFVB tools, grouped by the problem they solve.",
-    steps: [
-      "Browse by need: Deaf & hard-of-hearing, blind & low-vision, and more.",
-      "Tap any tool to open it.",
-    ],
-    canSay: ["Go back", "Help"],
-    actions: [doraActions.goBack()],
   },
   {
     route: "/reminders",

@@ -82,6 +82,18 @@ const RULES: IntentRule[] = [
     build: () => doraActions.openAssist(),
   },
   {
+    keywords: ["civic services", "government services list", "show me civic", "civic"],
+    build: () => doraActions.openFeature("/assist#civic"),
+  },
+  {
+    keywords: ["navigation tools", "show me navigation", "navigation category"],
+    build: () => doraActions.openFeature("/assist#navigate"),
+  },
+  {
+    keywords: ["reading tools", "show me reading", "read and understand"],
+    build: () => doraActions.openFeature("/assist#read"),
+  },
+  {
     keywords: ["access mode", "access", "एक्सेस", "एक्सेस"],
     build: () => doraActions.openFeature("/access"),
   },

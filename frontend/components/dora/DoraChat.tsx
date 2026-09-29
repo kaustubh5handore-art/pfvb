@@ -193,9 +193,21 @@ function actionLabel(action: DoraAction): string {
     case "open_settings":
     case "change_setting":
       return "Open settings";
+    case "show_help":
+      return "Help";
+    case "read_page_aloud":
+      return "Read aloud";
+    case "repeat_last":
+      return "Repeat";
+    case "stop_speech":
+      return "Stop";
+    case "go_back":
+      return "Go back";
+    case "change_language":
+      return "Change language";
     case "open_feature":
       return "Open";
     default:
-      return "Do it";
+      return "Open";
   }
 }

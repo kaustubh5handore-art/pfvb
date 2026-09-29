@@ -2217,6 +2217,72 @@ html[data-textsize="xl"] .settings-toggle {
   background: var(--critical);
 }
 
+/* Phase 5: product home + category directory */
+.quick-desc {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-align: center;
+  line-height: 1.4;
+}
+.category-card .category-icon {
+  font-size: 1.75rem;
+  line-height: 1;
+  margin-bottom: 0.5rem;
+  display: block;
+}
+.category-card h3 {
+  margin: 0 0 0.35rem;
+}
+.category-card .category-open {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: var(--accent-deep);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.assist-category {
+  scroll-margin-top: 84px; /* clear the sticky header on anchor jumps */
+}
+.assist-category .section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.assist-category .category-icon {
+  display: inline-flex;
+  color: var(--accent-deep);
+}
+.assist-card-icon {
+  display: inline-flex;
+  color: var(--accent-deep);
+  margin-bottom: 0.5rem;
+}
+.footer-nav {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+.footer-nav a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 0.5rem;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.footer-nav a:hover {
+  color: var(--text-primary);
+}
+.footer-mission {
+  color: var(--text-tertiary);
+  font-size: 0.875rem;
+  font-style: italic;
+  margin: 0.75rem 0 0;
+}
+
 /* ===== Access Mode (/access) ===== */
 .access-banner {
   display: flex;
