@@ -1,0 +1,201 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { useDora } from "@/lib/dora/useDora";
+import { doraActions, DoraAction } from "@/lib/dora/actions";
+import { useSettings } from "@/lib/settings";
+
+/**
+ * DoraChat — the Dora conversation surface (voice + typed in one panel).
+ *
+ * States are always text-first: DORA header chip shows
+ * idle/listening/processing/speaking/error, the transcript is a live
+ * region, and every Dora reply carries capability shortcut buttons.
+ * The microphone (where the browser supports it) transcribes with the
+ * user's primary language and submits on stop.
+ */
+
+const QUICK_CHIPS: Array<{ label: string; utterance: string }> = [
+  { label: "What can you do?", utterance: "What can you do?" },
+  { label: "Navigate", utterance: "Navigate" },
+  { label: "File a complaint", utterance: "File a complaint" },
+  { label: "Help", utterance: "Help" },
+];
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+
+export default function DoraChat() {
+  const { messages, state, submit, runAction } = useDora();
+  const [settings] = useSettings();
+  const [input, setInput] = useState("");
+  const [micSupported, setMicSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const transcriptRef = useRef<string>("");
+  const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    setMicSupported(Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition));
+  }, []);
+
+  // Keep the newest message visible.
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  }, [messages]);
+
+  const toggleMic = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Recognition) return;
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang =
+      settings.primaryLanguage === "english" ? "en-IN" : settings.primaryLanguage;
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      transcriptRef.current = event.results[event.results.length - 1][0].transcript;
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => {
+      setListening(false);
+      const transcript = transcriptRef.current.trim();
+      transcriptRef.current = "";
+      if (transcript) submit(transcript);
+    };
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  };
+
+  const onSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const text = input;
+    setInput("");
+    submit(text);
+  };
+
+  const stateLabel =
+    listening
+      ? "Listening"
+      : state === "processing"
+        ? "Thinking"
+        : state === "speaking"
+          ? "Speaking"
+          : state === "error"
+            ? "Connection problem"
+            : "Ready";
+
+  return (
+    <section className="dora-panel" aria-label="Dora assistant">
+      <div className="dora-head">
+        <span className="dora-name" aria-hidden="true">
+          HELLO DORA
+        </span>
+        <span className={`dora-state dora-${state === "idle" ? "ready" : state}`} role="status">
+          {stateLabel}
+        </span>
+      </div>
+
+      <div className="dora-body" ref={logRef} aria-live="polite" aria-label="Conversation">
+        {messages.map((message, index) => (
+          <div key={index} className={`dora-msg ${message.role === "user" ? "dora-msg-user" : "dora-msg-dora"}`}>
+            {message.text}
+            {message.actions && message.actions.length > 0 && (
+              <div className="dora-msg-actions">
+                {message.actions.map((action: DoraAction, actionIndex: number) => (
+                  <button
+                    key={actionIndex}
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => runAction(action)}
+                  >
+                    {actionLabel(action)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="dora-chips" aria-label="Quick phrases">
+        {QUICK_CHIPS.map((chip) => (
+          <button
+            key={chip.label}
+            type="button"
+            className="dora-chip"
+            onClick={() => submit(chip.utterance)}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      <form className="dora-input-row" onSubmit={onSubmit}>
+        {micSupported && (
+          <button
+            type="button"
+            className={`dora-send ${listening ? "dora-mic-live" : ""}`}
+            onClick={toggleMic}
+            aria-label={listening ? "Stop listening" : "Speak to Dora"}
+            aria-pressed={listening}
+          >
+            {listening ? "■" : "🎙"}
+          </button>
+        )}
+        <input
+          className="dora-input"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          placeholder={listening ? "Listening…" : "Type to Dora, or press the mic"}
+          aria-label="Type to Dora"
+          maxLength={500}
+        />
+        <button type="submit" className="dora-send" aria-label="Send to Dora" disabled={!input.trim()}>
+          ➤
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function actionLabel(action: DoraAction): string {
+  switch (action.type) {
+    case "navigate_to":
+      return "Start Navigating";
+    case "start_grievance":
+      return "File a complaint";
+    case "open_sos":
+      return "Emergency help";
+    case "open_assist":
+      return "All tools";
+    case "open_settings":
+    case "change_setting":
+      return "Open settings";
+    case "open_feature":
+      return "Open";
+    default:
+      return "Do it";
+  }
+}

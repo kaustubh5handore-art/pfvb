@@ -21,6 +21,7 @@ const NAV_LINKS = [
 ];
 
 const MENU_LINKS = [
+  { href: "/dora", label: "Talk to Dora" },
   ...NAV_LINKS,
   { href: "/ask", label: "Ask a question" },
   { href: "/document", label: "Read a document" },
@@ -88,6 +89,9 @@ export default function SiteHeader() {
           ))}
           <Link href="/settings" className="nav-link" aria-label="Accessibility Center">
             Accessibility
+          </Link>
+          <Link href="/dora" className="dora-launcher" aria-label="Talk to Dora, the PFVB assistant">
+            🎙 Dora
           </Link>
           <Link href="/navigate" className="btn-primary">
             Start Navigating

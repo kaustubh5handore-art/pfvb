@@ -1,7 +1,21 @@
 import Link from "next/link";
+import dynamic from "next/dynamic";
 
 import AccessibilityOnboarding from "@/components/AccessibilityOnboarding";
 import SiteHeader from "@/components/SiteHeader";
+
+// Dora's chat panel carries speech + AI code — lazy-load it so the home
+// page never pays that cost until Dora is actually opened (rule 19).
+const DoraChat = dynamic(() => import("@/components/dora/DoraChat"), {
+  ssr: false,
+  loading: () => (
+    <div className="dora-panel" style={{ minHeight: 220 }} aria-busy="true">
+      <div className="dora-head">
+        <span className="dora-name">HELLO DORA</span>
+      </div>
+    </div>
+  ),
+});
 
 function IconEye() {
   return (
@@ -131,6 +145,39 @@ export default function LandingPage() {
       </section>
 
       <AccessibilityOnboarding />
+
+      {/* HELLO DORA — the primary assistance entry point (Phase 1 IA). */}
+      <section className="dora-home" aria-labelledby="dora-home-title">
+        <h2 id="dora-home-title" className="section-title">
+          Hello Dora
+        </h2>
+        <p className="vb-hint" style={{ marginTop: 0 }}>
+          Tell Dora what you need — she opens the right PFVB tool for you.
+        </p>
+        <DoraChat />
+      </section>
+
+      <section className="quick-actions" aria-label="Quick actions">
+        <h2 className="section-title">Quick actions</h2>
+        <div className="quick-grid">
+          <Link href="/navigate" className="quick-card">
+            <span aria-hidden="true">🧭</span>
+            <span>Navigate</span>
+          </Link>
+          <Link href="/ask" className="quick-card">
+            <span aria-hidden="true">💬</span>
+            <span>Ask</span>
+          </Link>
+          <Link href="/grievance" className="quick-card">
+            <span aria-hidden="true">📄</span>
+            <span>Grievance</span>
+          </Link>
+          <Link href="/sos" className="quick-card quick-card-sos">
+            <span aria-hidden="true">🆘</span>
+            <span>SOS</span>
+          </Link>
+        </div>
+      </section>
 
       <section className="stats-strip" aria-label="PathFinder in numbers">
         {STATS.map((stat) => (

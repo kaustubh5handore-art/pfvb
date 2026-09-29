@@ -168,6 +168,18 @@ function normalize(text: string): string {
   return text.toLowerCase().trim().replace(/\s+/g, " ");
 }
 
+/** Safe intents that stay valid even inside a question ("is there an
+ *  emergency button?") — everything else yields to Ask when the
+ *  utterance is question-shaped ("What documents do I need?"). */
+const SAFETY_INTENT_TYPES = new Set(["open_sos", "show_help", "open_settings", "go_back"]);
+
+function isQuestionShaped(text: string): boolean {
+  return (
+    text.includes("?") ||
+    /^(what|how|when|where|why|who|is|are|do|does|can|which)\b/i.test(text)
+  );
+}
+
 /**
  * Match free text to a Dora action. Returns null when nothing matches —
  * the caller then falls back to the existing /api/ask for a real answer
@@ -187,6 +199,9 @@ export function matchIntent(rawText: string): DoraAction | null {
     }
   }
 
+  // Questions are answered by Ask, not by opening tools — except safety.
+  const questionShaped = isQuestionShaped(text);
+
   // 2. Contained-keyword rules (longest phrase wins for precision).
   let best: { rule: IntentRule; len: number } | null = null;
   for (const rule of RULES) {
@@ -196,7 +211,12 @@ export function matchIntent(rawText: string): DoraAction | null {
       }
     }
   }
-  if (best) return best.rule.build();
+  if (best) {
+    const action = best.rule.build();
+    if (!questionShaped || SAFETY_INTENT_TYPES.has(action.type)) {
+      return action;
+    }
+  }
 
   // 3. Settings rules (phrase + keyword together).
   for (const rule of SETTING_RULES) {
@@ -213,7 +233,9 @@ export function matchIntent(rawText: string): DoraAction | null {
       for (const word of words) {
         if (Math.abs(word.length - keyword.length) > FUZZY_DISTANCE) continue;
         if (levenshtein(word, keyword) <= FUZZY_DISTANCE) {
-          return rule.build();
+          const action = rule.build();
+          if (questionShaped && !SAFETY_INTENT_TYPES.has(action.type)) continue;
+          return action;
         }
       }
     }
