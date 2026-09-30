@@ -55,6 +55,11 @@ export interface CapabilityProfile {
   simplifiedMode: CapabilityState;
   // Deliberately unknown
   screenReader: CapabilityState;
+  // Platform device-authentication API (WebAuthn) — passive presence check.
+  // "available" means the platform COULD offer device authentication if a
+  // future product adds accounts; it is NOT a login and PFVB stores no
+  // biometric templates (future native-shell capability).
+  platformAuth: CapabilityState;
   // Echo of the user's selected interaction preference
   interactionPreference: "voice" | "visual";
 }
@@ -155,6 +160,8 @@ export function getCapabilityProfile(settings?: Settings): CapabilityProfile {
     readAloud: fromPreference(prefs.readAloud),
     simplifiedMode: fromPreference(prefs.simpleMode),
     screenReader: "unknown", // browsers do not reliably expose this — never guessed
+    platformAuth:
+      typeof PublicKeyCredential !== "undefined" ? "available" : "unknown",
     interactionPreference: prefs.interactionPreference,
   };
 }

@@ -34,7 +34,11 @@ export default function GrievancePage() {
   useEffect(() => {
     ensureSessionCredentials()
       .then(setCredentials)
-      .catch(() => setApiError("Could not establish a secure session. Please refresh and retry."));
+      .catch(() =>
+        setApiError(
+          "Your complaints stay private, protected by a security key PFVB creates for this device. We couldn't set that up just now — refresh the page to try again."
+        )
+      );
   }, []);
 
   const loadHistory = (creds: SessionCredentials | null = credentials) => {
