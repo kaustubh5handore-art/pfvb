@@ -58,12 +58,22 @@ interface SpeechRecognitionLike {
 }
 
 export default function DoraChat() {
-  const { messages, state, submit, runAction, capabilityProfile, interactionStrategy, offline, strings } =
-    useDora();
+  const {
+    messages,
+    state,
+    submit,
+    runAction,
+    repeatLast,
+    capabilityProfile,
+    interactionStrategy,
+    offline,
+    strings,
+  } = useDora();
   const [settings] = useSettings();
   const [input, setInput] = useState("");
   const [micSupported, setMicSupported] = useState(false);
   const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const transcriptRef = useRef<string>("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -100,7 +110,12 @@ export default function DoraChat() {
     recognition.onresult = (event) => {
       transcriptRef.current = event.results[event.results.length - 1][0].transcript;
     };
-    recognition.onerror = () => setListening(false);
+    recognition.onerror = () => {
+      // Resilience (V2 Phase 5): recognition failures surface with a next
+      // step — the user can retry, or simply type / use the quick chips.
+      setMicError("Voice input had a problem. Try again, or type below.");
+      setListening(false);
+    };
     recognition.onend = () => {
       setListening(false);
       const transcript = transcriptRef.current.trim();
@@ -170,6 +185,13 @@ export default function DoraChat() {
       </div>
 
       <div className="dora-chips" aria-label="Quick phrases">
+        {/* Repeat speaks the last reply for voice users; text users always
+            have the full transcript on screen. */}
+        {settings.doraVoiceMode && (
+          <button type="button" className="dora-chip" onClick={repeatLast}>
+            Repeat
+          </button>
+        )}
         {(QUICK_CHIPS[settings.primaryLanguage] ?? QUICK_CHIPS.english).map((chip) => (
           <button
             key={chip.label}

@@ -215,6 +215,7 @@ export function useDora() {
     submit,
     runAction,
     speak,
+    repeatLast: () => speak(lastSpokenRef.current),
     stopSpeaking: actionContext.stopSpeech,
     capabilityProfile,
     interactionStrategy,

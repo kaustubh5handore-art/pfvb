@@ -102,7 +102,7 @@ const RULES: IntentRule[] = [
     build: () => doraActions.openSettings(),
   },
   {
-    keywords: ["help", "मदद", "मदत", "உதவி"],
+    keywords: ["help", "where am i", "मदद", "मदत", "உதவி", "मी कुठे आहे", "நான் எங்கே"],
     build: () => doraActions.showHelp(),
   },
   {
