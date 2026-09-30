@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { askQuestion } from "@/lib/voicebridgeApi";
 import { guideFor } from "@/lib/dora/context";
+import { getDoraIntro } from "@/lib/dora/intro";
 import {
   doraActions,
   DoraAction,
@@ -38,18 +39,27 @@ export type DoraState = "idle" | "listening" | "processing" | "speaking" | "erro
 export function useDora() {
   const router = useRouter();
   const [settings, update] = useSettings();
-  const [messages, setMessages] = useState<DoraMessage[]>([
-    {
-      role: "dora",
-      text: "Hi, I'm Dora. Tell me what you need — navigate, read a document, file a complaint, or ask anything.",
-      actions: [
-        doraActions.navigateTo(),
-        doraActions.openAssist(),
-        doraActions.showHelp(),
-      ],
-    },
-  ]);
+  const [messages, setMessages] = useState<DoraMessage[]>(() => {
+    // Adaptive intro (V2 Phase 2): the first Dora message reflects the
+    // resolved capability profile + strategy for THIS device.
+    const profile = getCapabilityProfile();
+    const intro = getDoraIntro(profile, profile.online === "available");
+    return [
+      {
+        role: "dora" as const,
+        text: intro.greeting,
+        actions: [
+          doraActions.navigateTo(),
+          doraActions.openAssist(),
+          doraActions.showHelp(),
+        ],
+      },
+    ];
+  });
   const [state, setState] = useState<DoraState>("idle");
+  const [offline, setOffline] = useState(
+    getCapabilityProfile().online === "unavailable"
+  );
   const lastSpokenRef = useRef<string>(
     "Hi, I'm Dora. Tell me what you need."
   );
@@ -182,10 +192,9 @@ export function useDora() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Capability Engine (V2 Phase 1): one normalized profile describing the
-  // interaction channels available right now + the user's explicit
-  // preferences. Exposed for adaptive interaction — Dora behavior itself
-  // is unchanged in this phase.
+  // Capability Engine (V2 Phase 1 + Phase 2): one normalized profile
+  // describing the interaction channels available right now + the user's
+  // explicit preferences, resolved into Dora's interaction strategy.
   const capabilityProfile = getCapabilityProfile(settings);
   const interactionStrategy = getInteractionStrategy(capabilityProfile);
 
@@ -198,5 +207,6 @@ export function useDora() {
     stopSpeaking: actionContext.stopSpeech,
     capabilityProfile,
     interactionStrategy,
+    offline,
   };
 }

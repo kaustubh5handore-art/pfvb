@@ -35,7 +35,8 @@ interface SpeechRecognitionLike {
 }
 
 export default function DoraChat() {
-  const { messages, state, submit, runAction } = useDora();
+  const { messages, state, submit, runAction, capabilityProfile, interactionStrategy, offline } =
+    useDora();
   const [settings] = useSettings();
   const [input, setInput] = useState("");
   const [micSupported, setMicSupported] = useState(false);
@@ -95,16 +96,19 @@ export default function DoraChat() {
     submit(text);
   };
 
+  const voiceOffered = capabilityProfile.voiceInput === "available" && micSupported;
   const stateLabel =
-    listening
-      ? "Listening"
-      : state === "processing"
-        ? "Thinking"
-        : state === "speaking"
-          ? "Speaking"
-          : state === "error"
-            ? "Connection problem"
-            : "Ready";
+    offline
+      ? "Offline"
+      : listening
+        ? "Listening"
+        : state === "processing"
+          ? "Thinking"
+          : state === "speaking"
+            ? "Speaking"
+            : state === "error"
+              ? "Connection problem"
+              : "Ready";
 
   return (
     <section className="dora-panel" aria-label="Dora assistant">
@@ -112,7 +116,10 @@ export default function DoraChat() {
         <span className="dora-name" aria-hidden="true">
           HELLO DORA
         </span>
-        <span className={`dora-state dora-${state === "idle" ? "ready" : state}`} role="status">
+        <span
+          className={`dora-state ${offline ? "dora-offline" : `dora-${state === "idle" ? "ready" : state}`}`}
+          role="status"
+        >
           {stateLabel}
         </span>
       </div>
@@ -153,7 +160,9 @@ export default function DoraChat() {
       </div>
 
       <form className="dora-input-row" onSubmit={onSubmit}>
-        {micSupported && (
+        {/* Honest voice availability: the mic is only offered when the
+            capability engine confirms voice input APIs exist (Phase 2). */}
+        {voiceOffered && (
           <button
             type="button"
             className={`dora-send ${listening ? "dora-mic-live" : ""}`}
@@ -168,7 +177,7 @@ export default function DoraChat() {
           className="dora-input"
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          placeholder={listening ? "Listening…" : "Type to Dora, or press the mic"}
+          placeholder={listening ? "Listening…" : "Type to Dora"}
           aria-label="Type to Dora"
           maxLength={500}
         />
