@@ -15,6 +15,8 @@ import logging
 import os
 import re
 
+import httpx
+from fastapi import HTTPException
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -23,6 +25,11 @@ logger = logging.getLogger("pathfinder.vision")
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MAX_TOKENS = 100
+
+# Navigation-loop tier of the two-tier Gemini timeout policy: the client
+# aborts analyze at 10s, so the server must give up sooner (8s) and raise
+# the 504 — the router's existing fallback-cue path keeps the user walking.
+GEMINI_VISION_TIMEOUT_MS = 8_000
 
 from services.gemini_text import QuotaExceededError  # noqa: E402 - re-exported for routers/navigate.py
 
@@ -72,7 +79,10 @@ def _get_client() -> genai.Client:
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(
+            api_key=api_key,
+            http_options={"timeout": GEMINI_VISION_TIMEOUT_MS},
+        )
     return _client
 
 
@@ -122,6 +132,12 @@ async def analyze_frame(image_base64: str, language: str = "hindi") -> dict:
                 max_output_tokens=MAX_TOKENS,
             ),
         )
+    except httpx.TimeoutException as exc:
+        logger.warning("gemini vision timed out after %sms", GEMINI_VISION_TIMEOUT_MS)
+        raise HTTPException(
+            status_code=504,
+            detail="PFVB took too long to look at the scene. The next frame will retry automatically.",
+        ) from exc
     except genai_errors.ClientError as exc:
         if exc.code == 429:
             raise QuotaExceededError(

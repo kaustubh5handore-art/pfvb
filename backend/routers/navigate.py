@@ -98,6 +98,10 @@ async def analyze(request: Request, body: AnalyzeRequest) -> AnalyzeResponse:
 
     try:
         result = await gemini_vision.analyze_frame(body.image_base64, body.language)
+    except HTTPException:
+        # Timeout 504 from the vision tier: propagate — the client aborts at
+        # 10s anyway and speaks its own fallback on the next frame.
+        raise
     except Exception as exc:  # noqa: BLE001 — never leave a blind user without audio
         logger.error("gemini vision failed: %s", exc)
         native, roman = FALLBACK_CUES.get(body.language, FALLBACK_CUES["hindi"])
