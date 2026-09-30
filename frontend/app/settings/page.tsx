@@ -5,6 +5,7 @@ import Link from "next/link";
 import AccessibilityPresets from "@/components/AccessibilityPresets";
 import ReadAloudWidget from "@/components/ReadAloudWidget";
 import SettingsPanel from "@/components/SettingsPanel";
+import { getCapabilityProfile, getInteractionStrategy } from "@/lib/capabilities";
 import { useSettings } from "@/lib/settings";
 
 /**
@@ -17,6 +18,14 @@ import { useSettings } from "@/lib/settings";
  */
 export default function AccessibilityCenterPage() {
   const [settings, update] = useSettings();
+  // Live strategy line — recomputed as settings change (V2 Phase 9: the
+  // Control Center is the source of truth; the engine reads it).
+  const profile = getCapabilityProfile(settings);
+  const strategy = getInteractionStrategy(profile);
+  const leadLine =
+    strategy.primary === "voice"
+      ? "Dora will lead with voice — typing stays available."
+      : "Dora will lead with text and buttons — voice stays available where supported.";
 
   return (
     <main>
@@ -27,6 +36,9 @@ export default function AccessibilityCenterPage() {
         <h1 className="navigate-title">Accessibility Center</h1>
       </header>
 
+      <p className="vb-hint" style={{ marginTop: "0.75rem" }} role="status">
+        {leadLine}
+      </p>
       <section className="vb-panel" aria-labelledby="presets-title">
         <h2 id="presets-title" className="section-title" style={{ fontSize: "1.25rem" }}>
           Quick setup
