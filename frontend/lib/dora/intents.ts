@@ -106,6 +106,18 @@ const RULES: IntentRule[] = [
     build: () => doraActions.showHelp(),
   },
   {
+    keywords: ["start over", "start again", "फिर से शुरू", "पुन्हा सुरू"],
+    build: () => doraActions.startOver(),
+  },
+  {
+    keywords: ["cancel", "stop that", "रद्द", "रद्द करा", "ரத்து"],
+    build: () => doraActions.cancelPending(),
+  },
+  {
+    keywords: ["continue", "go on", "जारी रखें", "सुरू ठेवा", "தொடர்"],
+    build: () => doraActions.continueLastFeature(),
+  },
+  {
     keywords: ["go back", "back", "पीछे", "मागे"],
     build: () => doraActions.goBack(),
   },

@@ -69,6 +69,11 @@ export function useDora() {
   const lastSpokenRef = useRef<string>(
     doraStrings(readStoredPrimaryLanguage()).greetingText
   );
+  // Task continuity (V2 Phase 8): remember the last feature the user was
+  // on so "continue" returns them there, and let "Cancel" reliably stop
+  // the in-flight Ask request.
+  const lastFeatureRouteRef = useRef<string | null>(null);
+  const askAbortRef = useRef<AbortController | null>(null);
 
   const speak = useCallback(
     (text: string) => {
@@ -105,6 +110,42 @@ export function useDora() {
     setMessages((prev) => [...prev, { role: "dora", text, actions }]);
   }, []);
 
+  // Task-continuity controls (V2 Phase 8) — declared before actionContext
+  // so the context object can reference them safely.
+  const startOver = useCallback(() => {
+    askAbortRef.current?.abort();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    const profile = getCapabilityProfile();
+    const intro = getDoraIntro(profile, profile.online === "available");
+    const localized = doraStrings(readStoredPrimaryLanguage());
+    const greeting =
+      intro.variant === "offline"
+        ? localized.offline
+        : intro.variant === "no-voice"
+          ? localized.greetingNoVoice
+          : intro.variant === "voice"
+            ? localized.greetingVoice
+            : localized.greetingText;
+    setMessages([
+      { role: "dora", text: greeting, actions: [doraActions.openAssist(), doraActions.showHelp()] },
+    ]);
+    setState("idle");
+  }, []);
+
+  const cancelPending = useCallback(() => {
+    askAbortRef.current?.abort();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setState("idle");
+  }, []);
+
+  const continueLastFeature = useCallback(() => {
+    router.push(lastFeatureRouteRef.current ?? "/assist");
+  }, [router]);
+
   const actionContext: DoraActionContext = {
     push: (route) => router.push(route),
     back: () => router.back(),
@@ -123,6 +164,9 @@ export function useDora() {
       }
       setState("idle");
     },
+    startOver,
+    cancelPending,
+    continueLastFeature,
     showHelp: () => {
       const guide = guideFor(window.location.pathname);
       const message = `You are on ${guide.screenName}. ${guide.purpose} ${guide.steps.join(" ")}`;
@@ -133,12 +177,18 @@ export function useDora() {
 
   const runAction = useCallback(
     (action: DoraAction) => {
+      // Task continuity: remember feature destinations so "continue" can
+      // return the user to their last tool (Dora's own surface excluded).
+      if (action.route && action.route !== "/dora") {
+        lastFeatureRouteRef.current = action.route;
+      }
       runDoraAction(action, actionContext);
     },
     // actionContext closes over router/settings — rebuilt per render is fine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [router, settings, update]
   );
+
 
   const submit = useCallback(
     async (rawText: string) => {
@@ -178,12 +228,23 @@ export function useDora() {
       // No deterministic intent → real question → existing Ask endpoint,
       // asked in the user's primary language so answers localize when the
       // backend content supports it.
+      // No deterministic intent → real question → existing Ask endpoint,
+      // asked in the user's primary language so answers localize when the
+      // backend content supports it. Cancellable (V2 Phase 8): "Cancel"
+      // reliably stops the pending request without an error message.
+      const controller = new AbortController();
+      askAbortRef.current = controller;
       try {
-        const answer = await askQuestion(text, settings.primaryLanguage);
+        const answer = await askQuestion(text, settings.primaryLanguage, controller.signal);
         pushDora(answer.answer, [doraActions.openAssist()]);
         speak(answer.answer);
         setState("idle");
-      } catch {
+      } catch (exc) {
+        if ((exc as Error)?.name === "AbortError") {
+          pushDora("Cancelled.");
+          setState("idle");
+          return;
+        }
         setState("error");
         pushDora(strings.askError, [doraActions.openAssist(), doraActions.showHelp()]);
         // Failure text is shown, not spoken by default — the transcript
@@ -216,6 +277,9 @@ export function useDora() {
     runAction,
     speak,
     repeatLast: () => speak(lastSpokenRef.current),
+    startOver,
+    cancelPending,
+    continueLastFeature,
     stopSpeaking: actionContext.stopSpeech,
     capabilityProfile,
     interactionStrategy,

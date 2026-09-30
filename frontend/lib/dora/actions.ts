@@ -27,7 +27,10 @@ export type DoraActionType =
   | "show_help" // explain the current screen (context scripts)
   | "go_back" // browser back
   | "change_setting" // { key, value } — whitelisted accessibility keys only
-  | "change_language"; // { language } — one of the 4 supported languages
+  | "change_language" // { language } — one of the 4 supported languages
+  | "start_over" // reset the Dora conversation to its intro (V2 Phase 8)
+  | "cancel_pending" // stop any in-flight Dora work
+  | "continue_last_feature"; // return to the last feature the user was on
 
 export type DoraRisk = "low" | "consequential";
 
@@ -77,6 +80,10 @@ export interface DoraActionContext {
   repeatLast: () => void;
   stopSpeech: () => void;
   showHelp: () => void;
+  /** V2 Phase 8 continuity controls. */
+  startOver: () => void;
+  cancelPending: () => void;
+  continueLastFeature: () => void;
 }
 
 /** Validate an incoming action against the whitelist before executing. */
@@ -129,6 +136,15 @@ export function runDoraAction(action: DoraAction, ctx: DoraActionContext): void 
     case "go_back":
       ctx.back();
       break;
+    case "start_over":
+      ctx.startOver();
+      break;
+    case "cancel_pending":
+      ctx.cancelPending();
+      break;
+    case "continue_last_feature":
+      ctx.continueLastFeature();
+      break;
     case "change_setting":
       if (action.settingKey) {
         ctx.setSetting(action.settingKey, action.settingValue ?? true);
@@ -174,4 +190,10 @@ export const doraActions = {
   changeLanguage: (
     language: (typeof DORA_LANGUAGES)[number]
   ): DoraAction => ({ type: "change_language", language, risk: "low" }),
+  startOver: (): DoraAction => ({ type: "start_over", risk: "low" }),
+  cancelPending: (): DoraAction => ({ type: "cancel_pending", risk: "low" }),
+  continueLastFeature: (): DoraAction => ({
+    type: "continue_last_feature",
+    risk: "low",
+  }),
 };

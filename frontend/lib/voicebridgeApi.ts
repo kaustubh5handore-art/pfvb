@@ -38,12 +38,17 @@ async function handle<T>(response: Response): Promise<T> {
   return response.json();
 }
 
-export async function askQuestion(text: string, language: string): Promise<AskResponse> {
+export async function askQuestion(
+  text: string,
+  language: string,
+  signal?: AbortSignal
+): Promise<AskResponse> {
   const response = await fetch(`${BACKEND_URL}/api/ask`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, language }),
-    signal: AbortSignal.timeout(45000),
+    // Combine the caller's cancel signal with the hard 45s cap.
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45000)]) : AbortSignal.timeout(45000),
   });
   return handle<AskResponse>(response);
 }

@@ -64,6 +64,9 @@ export default function DoraChat() {
     submit,
     runAction,
     repeatLast,
+    startOver,
+    cancelPending,
+    continueLastFeature,
     capabilityProfile,
     interactionStrategy,
     offline,
@@ -184,7 +187,15 @@ export default function DoraChat() {
         ))}
       </div>
 
-      <div className="dora-chips" aria-label="Quick phrases">
+      <div className="dora-chips" aria-label="Quick phrases and controls">
+        {/* Task continuity controls (V2 Phase 8): visible, text-first, and
+            never blocking the input row below. */}
+        <button type="button" className="dora-chip" onClick={startOver}>
+          Start over
+        </button>
+        <button type="button" className="dora-chip" onClick={continueLastFeature}>
+          Continue
+        </button>
         {/* Repeat speaks the last reply for voice users; text users always
             have the full transcript on screen. */}
         {settings.doraVoiceMode && (
