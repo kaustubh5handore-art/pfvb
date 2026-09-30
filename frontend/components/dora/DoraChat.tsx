@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useDora } from "@/lib/dora/useDora";
 import { doraActions, DoraAction } from "@/lib/dora/actions";
+import { recognitionLocale } from "@/lib/dora/i18n";
 import { useSettings } from "@/lib/settings";
 
 /**
@@ -16,12 +17,34 @@ import { useSettings } from "@/lib/settings";
  * user's primary language and submits on stop.
  */
 
-const QUICK_CHIPS: Array<{ label: string; utterance: string }> = [
-  { label: "What can you do?", utterance: "What can you do?" },
-  { label: "Navigate", utterance: "Navigate" },
-  { label: "File a complaint", utterance: "File a complaint" },
-  { label: "Help", utterance: "Help" },
-];
+// Quick chips per primary language. Labels AND utterances come from the
+// same catalog so every chip lands on a real intent keyword (V2 Phase 3).
+const QUICK_CHIPS: Record<string, Array<{ label: string; utterance: string }>> = {
+  english: [
+    { label: "What can you do?", utterance: "What can I do?" },
+    { label: "Navigate", utterance: "Navigate" },
+    { label: "File a complaint", utterance: "File a complaint" },
+    { label: "Help", utterance: "Help" },
+  ],
+  hindi: [
+    { label: "सब कुछ", utterance: "सब कुछ" },
+    { label: "रास्ता", utterance: "रास्ता" },
+    { label: "शिकायत", utterance: "शिकायत" },
+    { label: "मदद", utterance: "मदद" },
+  ],
+  marathi: [
+    { label: "सगळी साधने", utterance: "सगळी साधने" },
+    { label: "रस्ता", utterance: "रस्ता" },
+    { label: "तक्रार", utterance: "तक्रार" },
+    { label: "मदत", utterance: "मदत" },
+  ],
+  tamil: [
+    { label: "எல்லாம்", utterance: "எல்லாம்" },
+    { label: "வழி", utterance: "வழி" },
+    { label: "புகார்", utterance: "புகார்" },
+    { label: "உதவி", utterance: "உதவி" },
+  ],
+};
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -35,7 +58,7 @@ interface SpeechRecognitionLike {
 }
 
 export default function DoraChat() {
-  const { messages, state, submit, runAction, capabilityProfile, interactionStrategy, offline } =
+  const { messages, state, submit, runAction, capabilityProfile, interactionStrategy, offline, strings } =
     useDora();
   const [settings] = useSettings();
   const [input, setInput] = useState("");
@@ -70,8 +93,8 @@ export default function DoraChat() {
       return;
     }
     const recognition = new Recognition();
-    recognition.lang =
-      settings.primaryLanguage === "english" ? "en-IN" : settings.primaryLanguage;
+    // Recognition locale follows the user's primary language (V2 Phase 3).
+    recognition.lang = recognitionLocale(settings.primaryLanguage);
     recognition.interimResults = false;
     recognition.continuous = false;
     recognition.onresult = (event) => {
@@ -147,7 +170,7 @@ export default function DoraChat() {
       </div>
 
       <div className="dora-chips" aria-label="Quick phrases">
-        {QUICK_CHIPS.map((chip) => (
+        {(QUICK_CHIPS[settings.primaryLanguage] ?? QUICK_CHIPS.english).map((chip) => (
           <button
             key={chip.label}
             type="button"
@@ -177,7 +200,7 @@ export default function DoraChat() {
           className="dora-input"
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          placeholder={listening ? "Listening…" : "Type to Dora"}
+          placeholder={listening ? strings.inputPlaceholderListening : strings.inputPlaceholder}
           aria-label="Type to Dora"
           maxLength={500}
         />

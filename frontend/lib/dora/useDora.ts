@@ -6,14 +6,9 @@ import { useRouter } from "next/navigation";
 import { askQuestion } from "@/lib/voicebridgeApi";
 import { guideFor } from "@/lib/dora/context";
 import { getDoraIntro } from "@/lib/dora/intro";
-import {
-  doraActions,
-  DoraAction,
-  DoraActionContext,
-  DoraSettingKey,
-  runDoraAction,
-} from "@/lib/dora/actions";
+import { doraActions, DoraAction, DoraActionContext, DoraSettingKey, runDoraAction } from "@/lib/dora/actions";
 import { matchIntent } from "@/lib/dora/intents";
+import { doraStrings, DoraStrings, pickVoice } from "@/lib/dora/i18n";
 import { Settings, useSettings } from "@/lib/settings";
 import { CapabilityProfile, getCapabilityProfile, getInteractionStrategy } from "@/lib/capabilities";
 
@@ -33,21 +28,35 @@ export type DoraState = "idle" | "listening" | "processing" | "speaking" | "erro
  *   1. deterministic intent match (typed registry — safe actions only)
  *   2. no match → existing /api/ask (Gemini, safety-wrapped) for a real
  *      answer; never a fabricated capability
- * Responses are shown as text; spoken aloud when Dora voice mode is on
- * (or on explicit "repeat").
+ *
+ * Multilingual (V2 Phase 3): fixed Dora strings come from the catalog for
+ * the user's primaryLanguage; Ask is called with the same language so
+ * answers localize when the backend content supports it. Spoken output
+ * follows the user's chosen voice, auto-matched to the primary language
+ * when the runtime exposes one.
  */
 export function useDora() {
   const router = useRouter();
   const [settings, update] = useSettings();
+  const strings: DoraStrings = doraStrings(settings.primaryLanguage);
   const [messages, setMessages] = useState<DoraMessage[]>(() => {
-    // Adaptive intro (V2 Phase 2): the first Dora message reflects the
-    // resolved capability profile + strategy for THIS device.
+    // Adaptive intro (V2): the first Dora message reflects the resolved
+    // capability profile + strategy for THIS device, in the user's language.
     const profile = getCapabilityProfile();
     const intro = getDoraIntro(profile, profile.online === "available");
+    const localized = doraStrings(readStoredPrimaryLanguage());
+    const greeting =
+      intro.variant === "offline"
+        ? localized.offline
+        : intro.variant === "no-voice"
+          ? localized.greetingNoVoice
+          : intro.variant === "voice"
+            ? localized.greetingVoice
+            : localized.greetingText;
     return [
       {
         role: "dora" as const,
-        text: intro.greeting,
+        text: greeting,
         actions: [
           doraActions.navigateTo(),
           doraActions.openAssist(),
@@ -57,11 +66,8 @@ export function useDora() {
     ];
   });
   const [state, setState] = useState<DoraState>("idle");
-  const [offline, setOffline] = useState(
-    getCapabilityProfile().online === "unavailable"
-  );
   const lastSpokenRef = useRef<string>(
-    "Hi, I'm Dora. Tell me what you need."
+    doraStrings(readStoredPrimaryLanguage()).greetingText
   );
 
   const speak = useCallback(
@@ -75,20 +81,24 @@ export function useDora() {
       const speechUsable = getInteractionStrategy(profile).speechUsable;
       if (!settings.doraVoiceMode || !speechUsable || typeof window === "undefined") return;
       if (!("speechSynthesis" in window)) return;
+      // Voice auto-match (V2 Phase 3): prefer an installed voice for the
+      // user's primary language. No matching voice for a non-English
+      // language → stay honest: the text reply is the channel.
+      const voices = window.speechSynthesis.getVoices();
+      const matched = pickVoice(voices, settings.primaryLanguage, settings.voiceURI);
+      if (matched.voiceURI === null && settings.primaryLanguage !== "english") return;
+      const voice = matched.voiceURI
+        ? voices.find((v) => v.voiceURI === matched.voiceURI)
+        : undefined;
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = settings.speechRate;
-      if (settings.voiceURI) {
-        const voice = window.speechSynthesis
-          .getVoices()
-          .find((v) => v.voiceURI === settings.voiceURI);
-        if (voice) utterance.voice = voice;
-      }
+      if (voice) utterance.voice = voice;
       utterance.onend = () => setState((s) => (s === "speaking" ? "idle" : s));
       window.speechSynthesis.speak(utterance);
       setState("speaking");
     },
-    [settings.doraVoiceMode, settings.speechRate, settings.voiceURI]
+    [settings.doraVoiceMode, settings.speechRate, settings.voiceURI, settings.primaryLanguage]
   );
 
   const pushDora = useCallback((text: string, actions?: DoraAction[]) => {
@@ -139,24 +149,23 @@ export function useDora() {
 
       const action = matchIntent(text);
       if (action) {
-        // Deterministic, typed action — describe it honestly, then run it.
-        const descriptions: Partial<Record<DoraAction["type"], string>> = {
-          navigate_to: "Opening Navigation — point your camera ahead and I'll describe the path.",
-          start_grievance: "Sure, I'll guide you through it. The complaint page has your history and the review step.",
-          open_sos: "Opening emergency help. Your contacts and 112 are one tap away — nothing is sent automatically.",
-          open_feature: "Opening it for you.",
-          open_assist: "Here is everything PFVB can do, grouped by what it solves.",
-          open_settings: "Opening the Accessibility Center.",
-          read_page_aloud: "Reading this page aloud.",
-          repeat_last: "Repeating my last message.",
-          stop_speech: "Stopped.",
-          show_help: "",
-          go_back: "Going back.",
-          change_setting: "Done — the setting is applied across PFVB.",
-          change_language: "Opening the Accessibility Center — language is set there.",
+        // Deterministic, typed action — describe it honestly (localized),
+        // then run it. No retries, no fabricated capabilities.
+        const byType: Partial<Record<DoraAction["type"], string>> = {
+          navigate_to: strings.opened,
+          start_grievance: strings.grievanceOpened,
+          open_sos: strings.sosOpened,
+          open_settings: strings.settingsOpened,
+          open_feature: strings.opened,
+          open_assist: strings.opened,
+          read_page_aloud: strings.readAloud,
+          repeat_last: strings.repeatLast,
+          stop_speech: strings.stopped,
+          go_back: strings.goingBack,
+          change_setting: strings.settingDone,
+          change_language: strings.settingsOpened,
         };
-        const description =
-          action.type === "show_help" ? "" : descriptions[action.type] ?? "Done.";
+        const description = action.type === "show_help" ? "" : byType[action.type] ?? strings.opened;
         runAction(action);
         setState("idle");
         if (description) {
@@ -166,7 +175,9 @@ export function useDora() {
         return;
       }
 
-      // No deterministic intent → real question → existing Ask endpoint.
+      // No deterministic intent → real question → existing Ask endpoint,
+      // asked in the user's primary language so answers localize when the
+      // backend content supports it.
       try {
         const answer = await askQuestion(text, settings.primaryLanguage);
         pushDora(answer.answer, [doraActions.openAssist()]);
@@ -174,23 +185,23 @@ export function useDora() {
         setState("idle");
       } catch {
         setState("error");
-        const message =
-          "I couldn't reach PFVB's assistant just now. Your words were not lost — try again in a moment, or use the tools from the menu.";
-        pushDora(message, [doraActions.openAssist(), doraActions.showHelp()]);
-        // Errors are not spoken by default — text + actions are available.
+        pushDora(strings.askError, [doraActions.openAssist(), doraActions.showHelp()]);
+        // Failure text is shown, not spoken by default — the transcript
+        // is the accessible channel in every language.
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settings.primaryLanguage, settings.doraVoiceMode, settings.speechRate, settings.voiceURI, runAction, pushDora, speak]
+    [
+      strings,
+      settings.primaryLanguage,
+      settings.doraVoiceMode,
+      settings.speechRate,
+      settings.voiceURI,
+      runAction,
+      pushDora,
+      speak,
+    ]
   );
-
-  // Dora greets returning voice-first users once per mount.
-  useEffect(() => {
-    if (settings.doraVoiceMode) {
-      speak("Welcome back. I'm ready. What would you like to do?");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Capability Engine (V2 Phase 1 + Phase 2): one normalized profile
   // describing the interaction channels available right now + the user's
@@ -207,6 +218,21 @@ export function useDora() {
     stopSpeaking: actionContext.stopSpeech,
     capabilityProfile,
     interactionStrategy,
-    offline,
+    offline: capabilityProfile.online === "unavailable",
+    strings,
   };
+}
+
+/** Read the persisted primary language before the hook state loads. */
+function readStoredPrimaryLanguage(): Settings["primaryLanguage"] {
+  try {
+    const raw = localStorage.getItem("pathfinder_settings");
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Settings>;
+      if (parsed.primaryLanguage) return parsed.primaryLanguage;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "english";
 }

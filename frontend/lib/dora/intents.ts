@@ -26,7 +26,7 @@ interface IntentRule {
 
 const RULES: IntentRule[] = [
   {
-    keywords: ["emergency", "sos", "help me now", "ambulance", "police", "मदद", "आपातकाल", "पुलिस", "मदत"],
+    keywords: ["emergency", "sos", "help me now", "ambulance", "police", "आपातकाल", "पुलिस", "आपत्काल"],
     build: () => doraActions.openSos(),
   },
   {
@@ -34,7 +34,7 @@ const RULES: IntentRule[] = [
     build: () => doraActions.startGrievance(),
   },
   {
-    keywords: ["navigate", "navigation", "navigate", "take me", "walk", "directions", "camera", "path", "नेविगेट", "रास्ता", "रास्ता", "வழி"],
+    keywords: ["navigate", "navigation", "navigate", "take me", "walk", "directions", "camera", "path", "रास्ता", "नेविगेट", "रस्ता", "नेव्हिगेट", "வழி"],
     build: () => doraActions.navigateTo(),
   },
   {
@@ -192,9 +192,14 @@ const QUESTION_SAFE_TYPES = new Set([
 ]);
 
 function isQuestionShaped(text: string): boolean {
+  // Multilingual question markers (V2 Phase 3): Devanagari and Tamil word
+  // boundaries are unreliable with ASCII \b, so question words are matched
+  // as contained substrings — each is distinctive enough in context.
+  const markers = ["क्या", "कैसे", "कौन", "कहाँ", "काय", "कसे", "कोणती", "என்ன", "எப்படி", "எந்த"];
   return (
     text.includes("?") ||
-    /^(what|how|when|where|why|who|is|are|do|does|can|which)\b/i.test(text)
+    /^(what|how|when|where|why|who|is|are|do|does|can|which)\b/i.test(text) ||
+    markers.some((m) => text.includes(m))
   );
 }
 

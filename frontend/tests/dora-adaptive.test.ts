@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDoraIntro } from "@/lib/dora/intro";
 import { matchIntent } from "@/lib/dora/intents";
 import { getCapabilityProfile, getInteractionStrategy } from "@/lib/capabilities";
+import { doraStrings } from "@/lib/dora/i18n";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 
 interface StubOptions {
@@ -66,8 +67,9 @@ describe("adaptive intro variants", () => {
     const { profile, strategy } = profileFor({ interactionPreference: "voice" });
     expect(strategy.primary).toBe("voice");
     const intro = getDoraIntro(profile, true);
+    expect(intro.variant).toBe("voice");
     expect(intro.voiceOffered).toBe(true);
-    expect(intro.greeting).toMatch(/microphone/i);
+    expect(doraStrings("english").greetingVoice).toMatch(/microphone/i);
   });
 
   it("voice preferred + voice unavailable → text and quick actions lead", () => {
@@ -75,24 +77,26 @@ describe("adaptive intro variants", () => {
     const { profile, strategy } = profileFor({ interactionPreference: "voice" });
     expect(strategy.primary).toBe("text");
     const intro = getDoraIntro(profile, true);
+    expect(intro.variant).toBe("no-voice");
     expect(intro.voiceOffered).toBe(false);
-    expect(intro.greeting).toMatch(/type below|quick buttons/i);
-    expect(intro.voiceNote).toBeTruthy();
+    expect(doraStrings("english").voiceNoteNoVoice).toMatch(/typing/i);
   });
 
   it("text/visual preference → visual/text leads", () => {
     const { profile, strategy } = profileFor({ interactionPreference: "visual" });
     expect(strategy.primary).toBe("text");
     const intro = getDoraIntro(profile, true);
-    expect(intro.greeting).toMatch(/Voice is optional/i);
+    expect(intro.variant).toBe("text");
+    expect(doraStrings("english").greetingText).toMatch(/Voice is optional/i);
   });
 
   it("offline → honest offline intro naming on-device tools", () => {
     const { profile, strategy } = profileFor({});
     const intro = getDoraIntro(profile, false);
+    expect(intro.variant).toBe("offline");
     expect(intro.offline).toBe(true);
-    expect(intro.greeting).toMatch(/offline/i);
-    expect(intro.greeting).toMatch(/SOS/);
+    expect(doraStrings("english").offline).toMatch(/offline/i);
+    expect(doraStrings("english").offline).toMatch(/SOS/);
   });
 });
 
