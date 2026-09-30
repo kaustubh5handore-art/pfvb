@@ -122,7 +122,9 @@ export default function WelcomePage() {
   const [step, setStep] = useState<Step>(0);
   const [language, setLanguage] = useState<Settings["primaryLanguage"] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [doraChoice, setDoraChoice] = useState<"voice" | "visual" | null>(null);
+  const [doraChoice, setDoraChoice] = useState<"voice" | "type" | "visual" | "keyboard" | null>(
+    null
+  );
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Returning users skip straight home.
@@ -170,11 +172,19 @@ export default function WelcomePage() {
   const finish = () => {
     const patch: Partial<Settings> = combinedPatch();
     if (language) patch.primaryLanguage = language;
+    // Interaction choice → real settings (V2 Phase 4). Each option changes
+    // how Dora leads; no option fakes a capability.
     if (doraChoice === "voice") {
       patch.doraVoiceMode = true;
       patch.interactionPreference = "voice";
+    } else if (doraChoice === "type") {
+      patch.interactionPreference = "visual";
     } else if (doraChoice === "visual") {
       patch.interactionPreference = "visual";
+      patch.textSize = "large";
+    } else if (doraChoice === "keyboard") {
+      patch.interactionPreference = "visual";
+      patch.bigTargets = true;
     }
     update(patch);
     try {
@@ -365,17 +375,54 @@ export default function WelcomePage() {
               <button
                 type="button"
                 className="preset-card"
+                aria-pressed={doraChoice === "type"}
+                onClick={() => setDoraChoice("type")}
+              >
+                <span className="preset-icon" aria-hidden="true">
+                  ⌨️
+                </span>
+                <span className="preset-label">Type first</span>
+                <span className="preset-desc">Type to Dora — buttons stay one tap away</span>
+              </button>
+              <button
+                type="button"
+                className="preset-card"
                 aria-pressed={doraChoice === "visual"}
                 onClick={() => setDoraChoice("visual")}
               >
                 <span className="preset-icon" aria-hidden="true">
-                  💬
+                  👁️
                 </span>
                 <span className="preset-label">Visual first</span>
                 <span className="preset-desc">
-                  Type to Dora or use the buttons — voice is always available
+                  Big cards and clear labels — nothing is sound-only
                 </span>
               </button>
+              <button
+                type="button"
+                className="preset-card"
+                aria-pressed={doraChoice === "keyboard"}
+                onClick={() => setDoraChoice("keyboard")}
+              >
+                <span className="preset-icon" aria-hidden="true">
+                  🔘
+                </span>
+                <span className="preset-label">Accessible controls</span>
+                <span className="preset-desc">
+                  Larger buttons, keyboard-friendly, generous spacing
+                </span>
+              </button>
+            </div>
+            {/* Short Dora orientation — what it can do and how to steer it. */}
+            <div className="welcome-orientation" aria-label="How Dora works">
+              <h2 style={{ fontSize: "1.05rem", margin: "1rem 0 0.35rem" }}>
+                Meet Dora
+              </h2>
+              <ul className="welcome-recommendations">
+                <li>Dora opens the right PFVB tool — navigation, documents, complaints, and more.</li>
+                <li>Voice is optional: type or use buttons any time.</li>
+                <li>Say &quot;help&quot; if you get lost, or &quot;repeat&quot; to hear something again.</li>
+              </ul>
             </div>
             <button
               type="button"
