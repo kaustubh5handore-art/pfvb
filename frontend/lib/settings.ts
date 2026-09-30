@@ -63,6 +63,12 @@ function loadSettings(): Settings {
   }
 }
 
+/** Read the persisted settings outside React (single source of truth for
+ *  non-hook consumers such as the capability engine). */
+export function readStoredSettings(): Settings {
+  return loadSettings();
+}
+
 /** Boolean settings mirrored onto <html> data attributes for CSS theming. */
 const BOOL_ATTRS: Array<[keyof Settings, string]> = [
   ["highContrast", "data-contrast"],

@@ -14,6 +14,7 @@ import {
 } from "@/lib/dora/actions";
 import { matchIntent } from "@/lib/dora/intents";
 import { Settings, useSettings } from "@/lib/settings";
+import { CapabilityProfile, getCapabilityProfile, getInteractionStrategy } from "@/lib/capabilities";
 
 export interface DoraMessage {
   role: "dora" | "user";
@@ -56,7 +57,13 @@ export function useDora() {
   const speak = useCallback(
     (text: string) => {
       lastSpokenRef.current = text;
-      if (!settings.doraVoiceMode || typeof window === "undefined") return;
+      // Voice announcements happen only in voice-first mode (the user's
+      // explicit onboarding choice). The capability engine additionally
+      // guards the state machine: no spoken output available → never
+      // enter the Speaking state (the text reply is always the fallback).
+      const profile = getCapabilityProfile(settings);
+      const speechUsable = getInteractionStrategy(profile).speechUsable;
+      if (!settings.doraVoiceMode || !speechUsable || typeof window === "undefined") return;
       if (!("speechSynthesis" in window)) return;
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
@@ -175,5 +182,21 @@ export function useDora() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { messages, state, submit, runAction, speak, stopSpeaking: actionContext.stopSpeech };
+  // Capability Engine (V2 Phase 1): one normalized profile describing the
+  // interaction channels available right now + the user's explicit
+  // preferences. Exposed for adaptive interaction — Dora behavior itself
+  // is unchanged in this phase.
+  const capabilityProfile = getCapabilityProfile(settings);
+  const interactionStrategy = getInteractionStrategy(capabilityProfile);
+
+  return {
+    messages,
+    state,
+    submit,
+    runAction,
+    speak,
+    stopSpeaking: actionContext.stopSpeech,
+    capabilityProfile,
+    interactionStrategy,
+  };
 }
