@@ -106,6 +106,8 @@ export default function DoraChat() {
       return;
     }
     const recognition = new Recognition();
+    // A fresh session clears any previous failure note.
+    setMicError(null);
     // Recognition locale follows the user's primary language (V2 Phase 3).
     recognition.lang = recognitionLocale(settings.primaryLanguage);
     recognition.interimResults = false;
@@ -228,6 +230,11 @@ export default function DoraChat() {
           >
             {listening ? "■" : "🎙"}
           </button>
+        )}
+        {micError && (
+          <span className="dora-mic-error" role="alert">
+            {micError}
+          </span>
         )}
         <input
           className="dora-input"

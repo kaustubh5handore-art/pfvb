@@ -2225,6 +2225,11 @@ html[data-reducemotion] .skeleton {
 .dora-send.dora-mic-live {
   background: var(--critical);
 }
+.dora-mic-error {
+  color: var(--critical);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
 
 /* Phase 5: product home + category directory */
 .quick-desc {
