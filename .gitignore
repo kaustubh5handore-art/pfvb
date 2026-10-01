@@ -17,6 +17,24 @@ dist/
 .env.production
 *.pem
 
+# Signing material — NEVER commit keystores, keys, or signing config (V3 rule).
+# Release signing is owner-only; Play App Signing keys live outside this repo.
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# V3 mobile — Android TWA generated build artifacts (Bubblewrap output).
+# Only hand-maintained config (twa-manifest.json, README) is tracked.
+mobile/android-twa/android/
+mobile/android-twa/app/
+mobile/android-twa/build/
+mobile/android-twa/.gradle/
+mobile/android-twa/local.properties
+mobile/android-twa/android.keystore
+mobile/**/*.apk
+mobile/**/*.aab
+
 # OS / editor
 .DS_Store
 Thumbs.db
