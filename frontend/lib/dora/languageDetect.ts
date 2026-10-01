@@ -53,14 +53,23 @@ const LATIN_MARKERS: Record<WelcomeLanguage, string[]> = {
     "help", "hello", "hi", "start", "navigate", "complaint", "read",
     "money", "sos", "emergency", "please", "thanks", "thank", "need",
     "document", "want",
+    // Distinctive navigation-request words real users say first — kept
+    // narrow on purpose (no generic everyday words) so English detection
+    // stays honest without swallowing romanized Indic speech.
+    "show", "route", "college",
   ],
   hindi: [
     "madad", "karo", "karna", "karna", "mujhe", "mera", "meri", "mere",
-    "kaise", "chahiye", "batao", "hai", "hun",
+    "kaise", "chahiye", "batao", "dikhao", "jana", "hai", "hun",
+    // "rasta/raasta" is shared Hindi–Marathi vocabulary: listing it in both
+    // keeps either language's phrase scoring honest — distinct words or the
+    // device locale break the tie (never a silent guess).
+    "rasta", "raasta",
   ],
   marathi: [
     "mala", "madat", "kara", "ahe", "aahes", "kashi", "kay", "majha",
     "maji", "tumcha", "tumchi", "sanga", "pahije", "have", "takrar",
+    "jaycha", "jaychay", "dakhav", "dakhva", "rasta", "raasta",
   ],
   tamil: [
     "uthavi", "vendum", "venum", "enakku", "ennai", "seium", "seiya",

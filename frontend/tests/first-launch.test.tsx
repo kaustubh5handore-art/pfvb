@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const pushSpy = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({
 import VoiceWelcome from "@/components/VoiceWelcome";
 import { matchIntent } from "@/lib/dora/intents";
 import { doraStrings } from "@/lib/dora/i18n";
+import { useDora } from "@/lib/dora/useDora";
 import { detectLanguage } from "@/lib/dora/languageDetect";
 import { isFirstLaunch, ONBOARDING_DONE, ONBOARDING_FLAG, ONBOARDING_VOICE_DONE } from "@/lib/firstLaunch";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -107,6 +108,9 @@ afterEach(() => {
   root = null;
   delete (window as unknown as Record<string, unknown>).SpeechRecognition;
   delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+  delete (window as unknown as Record<string, unknown>).speechSynthesis;
+  delete (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance;
+  vi.unstubAllGlobals();
 });
 
 describe("first-launch gating (existing onboarding flag, no second store)", () => {
@@ -198,9 +202,14 @@ describe("completion → existing settings store + Dora continuation", () => {
 
     const after = storedSettings();
     expect(after.primaryLanguage).toBe("marathi");
+    // Voice completion (requirement D): the user chose to talk, so Dora
+    // speaks its replies — the same settings the /welcome "Voice first"
+    // choice writes. Text output always remains visible.
+    expect(after.doraVoiceMode).toBe(true);
+    expect(after.interactionPreference).toBe("voice");
     // Every other setting stays at its default — the store shape is intact.
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (key === "primaryLanguage") continue;
+      if (["primaryLanguage", "doraVoiceMode", "interactionPreference"].includes(key)) continue;
       expect(after[key]).toEqual(DEFAULT_SETTINGS[key as keyof typeof DEFAULT_SETTINGS]);
     }
   });
@@ -211,6 +220,7 @@ describe("completion → existing settings store + Dora continuation", () => {
     clickButton("Talk to Dora");
     say("Help me");
     expect(storedSettings().primaryLanguage).toBe("english");
+    expect(storedSettings().doraVoiceMode).toBe(true);
   });
 
   it("10. Dora responds in the selected language: continue to /dora with localized greeting", () => {
@@ -285,6 +295,8 @@ describe("fallbacks", () => {
 
     expect(storedSettings().primaryLanguage).toBe("marathi");
     expect(pushSpy).toHaveBeenCalledWith("/dora");
+    // Typed completion never assumes voice (accessibility-first): text-first.
+    expect(storedSettings().doraVoiceMode).toBe(false);
   });
 
   it("fallback chooser selection completes immediately", () => {
@@ -299,6 +311,7 @@ describe("fallbacks", () => {
     });
     expect(storedSettings().primaryLanguage).toBe("tamil");
     expect(pushSpy).toHaveBeenCalledWith("/dora");
+    expect(storedSettings().doraVoiceMode).toBe(false);
   });
 });
 
@@ -313,5 +326,199 @@ describe("existing behavior untouched (canaries)", () => {
       route: "/grievance",
     });
     expect(matchIntent("emergency")).toMatchObject({ type: "open_sos", route: "/sos" });
+  });
+
+  it("bare 'रस्ता' still opens the camera walk (Marathi chip behavior unchanged)", () => {
+    expect(matchIntent("रस्ता")).toMatchObject({ type: "navigate_to", route: "/navigate" });
+  });
+});
+
+describe("V3 M2 regression — destination navigation routing (requirement B)", () => {
+  it("3. the exact failed Marathi command routes to the destination journey flow", () => {
+    expect(matchIntent("मला कॉलेजला जायचा रस्ता दाखव")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+  });
+
+  it("3b. romanized Marathi (en-IN recognizer fallback) routes to journey, never Ask", () => {
+    expect(matchIntent("mala collegala jaycha rasta dakhav")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+  });
+
+  it("4. Hindi navigation phrases route to journey", () => {
+    expect(matchIntent("मुझे कॉलेज जाना है")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+    expect(matchIntent("रास्ता दिखाओ")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+  });
+
+  it("5. English navigation phrases route correctly", () => {
+    expect(matchIntent("go to college")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+    expect(matchIntent("Show me the route to college")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+    expect(matchIntent("navigate")).toMatchObject({ type: "navigate_to", route: "/navigate" });
+  });
+
+  it("6. Tamil navigation phrases route to journey; bare way stays camera-only", () => {
+    expect(matchIntent("எனக்கு கல்லூரிக்கு போகணும்")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+    expect(matchIntent("கல்லூரிக்கு செல்லும் வழியைக் காட்டு")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
+    // Genuinely bare camera-navigation request keeps the existing behavior.
+    expect(matchIntent("வழி")).toMatchObject({ type: "navigate_to", route: "/navigate" });
+  });
+
+  it("8. generic questions remain routed to Ask (null intent)", () => {
+    expect(matchIntent("who is the prime minister of india")).toBeNull();
+    expect(matchIntent("what documents do I need for a pension?")).toBeNull();
+  });
+
+  it("romanized Marathi welcome utterance is detected as Marathi", () => {
+    expect(detectLanguage("mala college la jaycha rasta dakhav")).toEqual({
+      language: "marathi",
+      confidence: "high",
+    });
+  });
+
+  it("English navigation phrase is detected as english/high", () => {
+    expect(detectLanguage("Show me the route to college")).toEqual({
+      language: "english",
+      confidence: "high",
+    });
+    // The added tokens stay narrow: romanized Marathi still wins over them.
+    expect(detectLanguage("mala college la jaycha rasta dakhav")).toEqual({
+      language: "marathi",
+      confidence: "high",
+    });
+  });
+});
+
+describe("voice output (requirement D — existing speech system)", () => {
+  // jsdom lacks AbortSignal.any/.timeout, which the existing API clients use;
+  // production browsers have them. Minimal test-only stand-in.
+  beforeAll(() => {
+    const AS = (window as unknown as Record<string, unknown>).AbortSignal as
+      | (typeof AbortSignal & Record<string, unknown>)
+      | undefined;
+    if (AS && typeof AS.any !== "function") {
+      AS.any = ((signals: AbortSignal[]) => signals[0]) as unknown as never;
+    }
+    if (AS && typeof AS.timeout !== "function") {
+      AS.timeout = (() => new AbortController().signal) as unknown as never;
+    }
+  });
+
+  function installSpeechOutput(speakCalls: string[]) {
+    (window as unknown as Record<string, unknown>).speechSynthesis = {
+      getVoices: () => [
+        { lang: "mr-IN", voiceURI: "mr-voice" },
+        { lang: "en-IN", voiceURI: "en-voice" },
+      ],
+      cancel: () => {},
+      speak: (utterance: { text: string }) => speakCalls.push(utterance.text),
+    };
+    (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance = class {
+      text: string;
+      constructor(text: string) {
+        this.text = text;
+      }
+    };
+  }
+
+  it("7. voice mode: Dora greets aloud on entry and speaks its reply; text stays visible", async () => {
+    const speakCalls: string[] = [];
+    installSpeechOutput(speakCalls);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ answer: "नमस्कार! मी डोरा आहे.", risk_flag: "low" }),
+      }))
+    );
+    window.localStorage.setItem(
+      "pathfinder_settings",
+      JSON.stringify({ ...DEFAULT_SETTINGS, doraVoiceMode: true, primaryLanguage: "marathi" })
+    );
+
+    let latest: ReturnType<typeof useDora> | null = null;
+    function Harness() {
+      const dora = useDora();
+      latest = dora;
+      return (
+        <div>
+          {dora.messages.map((message, index) => (
+            <p key={index}>{message.text}</p>
+          ))}
+        </div>
+      );
+    }
+    container = document.body.appendChild(document.createElement("div"));
+    await act(async () => {
+      root = createRoot(container!);
+      root!.render(<Harness />);
+    });
+
+    // Greeting spoken ONCE on entry, in Marathi, from the existing catalog.
+    expect(speakCalls.length).toBe(1);
+    expect(speakCalls[0]).toContain("डोरा");
+
+    // Generic utterance → existing Ask (mocked) → reply is spoken in the
+    // primary language AND remains visible as text (accessibility).
+    await act(async () => {
+      await latest!.submit("नमस्कार");
+    });
+    expect(speakCalls.length).toBe(2);
+    expect(speakCalls[1]).toBe("नमस्कार! मी डोरा आहे.");
+    expect(container!.textContent).toContain("नमस्कार! मी डोरा आहे.");
+  });
+
+  it("7b. text mode (typed/chooser welcome): no spoken greeting, text only", async () => {
+    const speakCalls: string[] = [];
+    installSpeechOutput(speakCalls);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ answer: "प्लॅन उपलब्ध आहे.", risk_flag: "low" }),
+      }))
+    );
+    window.localStorage.setItem(
+      "pathfinder_settings",
+      JSON.stringify({ ...DEFAULT_SETTINGS, doraVoiceMode: false, primaryLanguage: "marathi" })
+    );
+
+    let latest: ReturnType<typeof useDora> | null = null;
+    function Harness() {
+      const dora = useDora();
+      latest = dora;
+      return <div>{dora.messages.map((m, i) => <p key={i}>{m.text}</p>)}</div>;
+    }
+    container = document.body.appendChild(document.createElement("div"));
+    await act(async () => {
+      root = createRoot(container!);
+      root!.render(<Harness />);
+    });
+    await act(async () => {
+      await latest!.submit("नमस्कार");
+    });
+
+    expect(speakCalls.length).toBe(0); // honest text-first behavior
+    expect(container!.textContent).toContain("प्लॅन उपलब्ध आहे.");
   });
 });

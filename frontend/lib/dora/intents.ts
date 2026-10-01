@@ -34,12 +34,36 @@ const RULES: IntentRule[] = [
     build: () => doraActions.startGrievance(),
   },
   {
-    keywords: ["navigate", "navigation", "navigate", "take me", "walk", "directions", "camera", "path", "रास्ता", "नेविगेट", "रस्ता", "नेव्हिगेट", "வழி"],
-    build: () => doraActions.navigateTo(),
+    // Destination navigation (/journey asks for the destination when it is
+    // not specific — see the /journey screen guide; the /dora page documents
+    // "I want to go to college." → Journey). Keywords include the Marathi
+    // "want to go" inflections (जायचा/जायचं/जायची — जायचंय alone missed real
+    // utterances like "मला कॉलेजला जायचा रस्ता दाखव") and romanized forms,
+    // because recognizers sometimes transcribe Indic speech as roman text.
+    // This rule sits BEFORE the bare walk rule deliberately: both "जायचा"
+    // and "रस्ता" are 5 code points, and longest-contained-keyword matching
+    // resolves ties by rule order — a destination-bearing request must
+    // enter the journey flow that asks for the exact place, never generic
+    // Ask. Bare show-me-the-way phrases (no destination marker) still
+    // match only the walk rule below and keep opening the camera walk.
+    keywords: [
+      "go to", "journey", "route to", "मैं जाना", "जाना है", "जायचंय",
+      "जायचा", "जायचं", "जायची", "जाणार",
+      "रास्ता दिखाओ", "रास्ता बताओ", "रास्ता दिखाइए",
+      "போகணும்", "போக வேண்டும்", "வழி காட்டு",
+      // Agglutinated Tamil destination forms: "கல்லூரிக்கு செல்லும்
+      // வழியைக் காட்டு" (show me the way that goes to college). The bare
+      // walk keyword "வழி" stays camera-only; these longer variants make
+      // destination-bearing requests reach /journey.
+      "செல்லும்", "வழியைக்", "காட்டு",
+      "jaycha", "jaychay", "rasta dikhao", "raasta dikhao", "rasta batao",
+      "poganum",
+    ],
+    build: () => doraActions.openFeature("/journey"),
   },
   {
-    keywords: ["go to", "journey", "route to", "मैं जाना", "जाना है", "जायचंय"],
-    build: () => doraActions.openFeature("/journey"),
+    keywords: ["navigate", "navigation", "navigate", "take me", "walk", "directions", "camera", "path", "रास्ता", "नेविगेट", "रस्ता", "नेव्हिगेट", "வழி", "rasta", "raasta"],
+    build: () => doraActions.navigateTo(),
   },
   {
     keywords: ["weather", "rain", "बारिश", "मौसम", "हवामान", "வானிலை"],

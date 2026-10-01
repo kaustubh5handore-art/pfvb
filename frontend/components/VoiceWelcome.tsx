@@ -8,7 +8,7 @@ import LanguagePicker from "@/components/LanguagePicker";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
 import { detectLanguage, hintLocaleFromNavigator, WelcomeLanguage } from "@/lib/dora/languageDetect";
 import { isFirstLaunch, ONBOARDING_FLAG, ONBOARDING_VOICE_DONE } from "@/lib/firstLaunch";
-import { useSettings } from "@/lib/settings";
+import { useSettings, type Settings } from "@/lib/settings";
 
 /** The four supported example utterances, shown verbatim on the welcome screen. */
 const TRY_SAYING = [
@@ -87,17 +87,30 @@ export default function VoiceWelcome() {
   }, []);
 
   const complete = useCallback(
-    (language: WelcomeLanguage) => {
+    (language: WelcomeLanguage, viaVoice: boolean) => {
       if (completedRef.current) return;
       completedRef.current = true;
       // Persist through the existing settings store AND write the same key
       // directly: the /dora route reads pathfinder_settings on mount, and
       // React state updates are not guaranteed to flush before navigation.
-      update({ primaryLanguage: language });
+      // A voice-completed welcome mirrors the existing /welcome "Voice
+      // first" choice exactly: Dora speaks its replies through the existing
+      // speech-output path (text always stays visible too). Typed and
+      // chooser completions never assume voice — accessibility-first.
+      const patch: Partial<Settings> = { primaryLanguage: language };
+      if (viaVoice) {
+        patch.doraVoiceMode = true;
+        patch.interactionPreference = "voice";
+      }
+      update(patch);
       try {
         const raw = window.localStorage.getItem("pathfinder_settings");
         const current = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
         current.primaryLanguage = language;
+        if (viaVoice) {
+          current.doraVoiceMode = true;
+          current.interactionPreference = "voice";
+        }
         window.localStorage.setItem("pathfinder_settings", JSON.stringify(current));
         window.localStorage.setItem(ONBOARDING_FLAG, ONBOARDING_VOICE_DONE);
       } catch {
@@ -110,13 +123,13 @@ export default function VoiceWelcome() {
   );
 
   const handleUtterance = useCallback(
-    (text: string) => {
+    (text: string, source: "voice" | "typed") => {
       const trimmed = text.trim();
       if (!trimmed || completedRef.current) return;
       setHeard(trimmed);
       const detection = detectLanguage(trimmed, hintLocale);
       if (detection.confidence === "high") {
-        complete(detection.language);
+        complete(detection.language, source === "voice");
       } else {
         // Honest fallback: never guess a language.
         setPhase("fallback");
@@ -127,7 +140,7 @@ export default function VoiceWelcome() {
 
   // One utterance arrives → detect → continue or fall back.
   useEffect(() => {
-    if (transcript) handleUtterance(transcript);
+    if (transcript) handleUtterance(transcript, "voice");
   }, [transcript, handleUtterance]);
 
   const markWelcomed = useCallback(() => {
@@ -224,7 +237,7 @@ export default function VoiceWelcome() {
           style={{ marginTop: "0.75rem" }}
           onSubmit={(event) => {
             event.preventDefault();
-            handleUtterance(typed);
+            handleUtterance(typed, "typed");
           }}
         >
           <label htmlFor="voice-welcome-typed" className="vb-hint">
@@ -251,7 +264,7 @@ export default function VoiceWelcome() {
           </p>
           <LanguagePicker
             value={settings.primaryLanguage}
-            onChange={(language) => complete(language)}
+            onChange={(language) => complete(language, false)}
           />
         </div>
       )}
