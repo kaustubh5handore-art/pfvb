@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.pfvb.twa",
+      "sha256_cert_fingerprints": [
+        "REPLACE_WITH_OWNER_SIGNING_CERT_SHA256_FINGERPRINT"
+      ]
+    },
+    "_owner_action_required": "M1 placeholder — App Link verification fails safely until replaced. Insert the real SHA-256 signing certificate fingerprint(s) (debug keystore for local QA and/or Play App Signing app signing key for production) using `keytool -list -v -keystore android.keystore -alias android` — see mobile/android-twa/README.md. Do NOT fabricate or commit any private key."
+  }
+]
