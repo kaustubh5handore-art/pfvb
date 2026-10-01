@@ -16,6 +16,8 @@ stronger data commitments) or a different provider before launch.
 import logging
 import os
 
+import httpx
+from fastapi import HTTPException
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -23,6 +25,20 @@ from google.genai import types
 logger = logging.getLogger("pathfinder.gemini_text")
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+# Server-side Gemini timeout (approved two-tier policy):
+#   navigation loop  -> 8s  (gemini_vision.py, matches the client's 10s abort)
+#   everything else  -> 40s (this module; clients abort at 45s, so the server
+#                             answers 504 before the browser gives up)
+# The SDK's HttpOptions.timeout is in MILLISECONDS and applies to the
+# underlying httpx request — a real bounded wait, verified in
+# google/genai/_api_client.py (timeout / 1000.0 -> httpx).
+GEMINI_TIMEOUT_MS = 40_000
+
+# On timeout the helpers raise HTTPException(504) — the established
+# service-layer pattern (same as grievance's 502). FastAPI turns it into a
+# clean JSON 504 in every router, including WhatsApp webhooks. No retry,
+# no model fallback, no internals in the message.
 
 
 class QuotaExceededError(Exception):
@@ -59,20 +75,40 @@ def _get_client() -> genai.Client:
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(
+            api_key=api_key,
+            http_options={"timeout": GEMINI_TIMEOUT_MS},
+        )
     return _client
+
+
+def _generate_or_504(call):
+    """Run one Gemini request and translate a transport timeout into the
+    standard clean 504. Everything else (quota, API errors) keeps its
+    existing handling. Never retries — callers must not re-run
+    consequential work twice."""
+    try:
+        return call()
+    except httpx.TimeoutException as exc:
+        logger.warning("gemini request timed out after %sms", GEMINI_TIMEOUT_MS)
+        raise HTTPException(
+            status_code=504,
+            detail="PFVB took too long to respond. Please try again.",
+        ) from exc
 
 
 def ask_text(system_prompt: str, user_text: str, max_tokens: int = 1024) -> str:
     client = _get_client()
     try:
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=[user_text],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                max_output_tokens=max_tokens,
-            ),
+        response = _generate_or_504(
+            lambda: client.models.generate_content(
+                model=MODEL_NAME,
+                contents=[user_text],
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    max_output_tokens=max_tokens,
+                ),
+            )
         )
     except genai_errors.ClientError as exc:
         if exc.code == 429:
@@ -88,16 +124,18 @@ def ask_with_image(system_prompt: str, user_text: str, image_bytes: bytes, media
                     max_tokens: int = 1024) -> str:
     client = _get_client()
     try:
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=[
-                types.Part.from_bytes(data=image_bytes, mime_type=media_type),
-                user_text,
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                max_output_tokens=max_tokens,
-            ),
+        response = _generate_or_504(
+            lambda: client.models.generate_content(
+                model=MODEL_NAME,
+                contents=[
+                    types.Part.from_bytes(data=image_bytes, mime_type=media_type),
+                    user_text,
+                ],
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    max_output_tokens=max_tokens,
+                ),
+            )
         )
     except genai_errors.ClientError as exc:
         if exc.code == 429:
@@ -116,17 +154,19 @@ def ask_with_image_json(system_prompt: str, user_text: str, image_bytes: bytes,
     must tolerate malformed JSON."""
     client = _get_client()
     try:
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=[
-                types.Part.from_bytes(data=image_bytes, mime_type=media_type),
-                user_text,
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                max_output_tokens=max_tokens,
-                response_mime_type="application/json",
-            ),
+        response = _generate_or_504(
+            lambda: client.models.generate_content(
+                model=MODEL_NAME,
+                contents=[
+                    types.Part.from_bytes(data=image_bytes, mime_type=media_type),
+                    user_text,
+                ],
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    max_output_tokens=max_tokens,
+                    response_mime_type="application/json",
+                ),
+            )
         )
     except genai_errors.ClientError as exc:
         if exc.code == 429:

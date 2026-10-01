@@ -17,6 +17,7 @@ import json
 import logging
 import re
 
+import httpx
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
@@ -85,6 +86,14 @@ async def verify_face(
                 response_mime_type="application/json",
             ),
         )
+    except httpx.TimeoutException as exc:
+        # The shared 40s client timeout applies to this direct call too
+        # (same client instance from gemini_text._get_client()).
+        logger.warning("gemini face-verify timed out")
+        raise HTTPException(
+            status_code=504,
+            detail="PFVB took too long to compare the photos. Please try again.",
+        ) from exc
     except QuotaExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
 
