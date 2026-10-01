@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 
 import AccessibilityOnboarding from "@/components/AccessibilityOnboarding";
 import SiteHeader from "@/components/SiteHeader";
+import VoiceWelcome from "@/components/VoiceWelcome";
+import { isFirstLaunch, ONBOARDING_FLAG } from "@/lib/firstLaunch";
 
 // Dora's chat panel carries speech + AI code — lazy-load it so the home
 // page never pays that cost until Dora is actually opened (rule 19).
@@ -60,6 +63,29 @@ const QUICK_ACTIONS = [
 ];
 
 export default function HomePage() {
+  // First-launch voice welcome (V3): returning users get the normal home,
+  // first-timers get the "open → talk → Dora understands" screen. The flag
+  // is client-only state, so SSR/hydration render the standard home first —
+  // the swap happens after mount exactly like AccessibilityOnboarding's
+  // lazy flag check.
+  const [showVoiceWelcome, setShowVoiceWelcome] = useState(false);
+  useEffect(() => {
+    try {
+      setShowVoiceWelcome(isFirstLaunch(window.localStorage.getItem(ONBOARDING_FLAG)));
+    } catch {
+      setShowVoiceWelcome(false);
+    }
+  }, []);
+
+  if (showVoiceWelcome) {
+    return (
+      <main className="landing-page">
+        <SiteHeader />
+        <VoiceWelcome />
+      </main>
+    );
+  }
+
   return (
     <main className="landing-page">
       <SiteHeader />

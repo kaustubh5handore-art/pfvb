@@ -34,6 +34,7 @@ mobile/android-twa/local.properties
 mobile/android-twa/android.keystore
 mobile/**/*.apk
 mobile/**/*.aab
+mobile/**/*.idsig
 
 # OS / editor
 .DS_Store

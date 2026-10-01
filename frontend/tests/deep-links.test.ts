@@ -59,7 +59,7 @@ function doraReferencedRoutes(): Set<string> {
 
   for (const file of ["actions.ts", "intents.ts"]) {
     const source = readFileSync(join(doraDir, file), "utf8");
-    for (const match of source.matchAll(/["'`](\/[a-z0-9\-/#]*)["'`]/g)) {
+    for (const match of Array.from(source.matchAll(/["'`](\/[a-z0-9\-/#]*)["'`]/g))) {
       routes.add(match[1]);
     }
   }
@@ -80,7 +80,7 @@ const CANONICAL_DEEP_LINKS = [
 
 describe("deep-link integrity (V3 mobile contract)", () => {
   const appRoutes = existingAppRoutes();
-  const doraRoutes = [...doraReferencedRoutes()];
+  const doraRoutes = Array.from(doraReferencedRoutes());
 
   it("discovers app pages and Dora references (sanity — the test itself must not be empty)", () => {
     // The home page and the Dora surface must exist for any of this to mean anything.
