@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { GeistMono } from "geist/font/mono";
+import ControlProvider from "@/components/ControlProvider";
 import FoundBanner from "@/components/FoundBanner";
 import OfflineBanner from "@/components/OfflineBanner";
 import ReadAloudWidget from "@/components/ReadAloudWidget";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        <ControlProvider />
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
