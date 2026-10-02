@@ -39,6 +39,8 @@ export interface GeocodeCandidate extends GeoPoint {
   label: string;
   /** OSM place type where available, e.g. "college", "bus_stop". */
   type: string;
+  /** Stable OSM id — used for local/global dedupe when present. */
+  placeId?: number;
 }
 
 export interface JourneyStep {
@@ -469,20 +471,8 @@ function buildInstruction(
  * resolves ambiguity — a single result may be auto-selected, multiple
  * results must be presented to the user. Never a silent first choice.
  */
-export async function geocodeCandidates(
-  query: string,
-  bias?: GeoPoint
-): Promise<GeocodeCandidate[]> {
-  // C1: when the user's location is known, add a viewbox around it so
-  // nearby places rank FIRST — "college" finds the user's city, not a
-  // random one across India. Without bounded=1, distant results can still
-  // appear when nothing is nearby (honest fallback, never a blind spot).
-  const viewbox = bias
-    ? `&viewbox=${bias.lon - 0.5},${bias.lat + 0.5},${bias.lon + 0.5},${bias.lat - 0.5}`
-    : "";
-  const url =
-    `${NOMINATIM_URL}?q=${encodeURIComponent(query)}` +
-    `&format=json&limit=5&countrycodes=in&accept-language=en${viewbox}`;
+/** One Nominatim forward search → parsed candidates. Shared by both tiers. */
+async function nominatimSearch(url: string, query: string): Promise<GeocodeCandidate[]> {
   let res: Response;
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(15000) });
@@ -490,7 +480,13 @@ export async function geocodeCandidates(
     throw new JourneyError("GEOCODE_FAILED");
   }
   if (!res.ok) throw new JourneyError("GEOCODE_STATUS", res.status);
-  let data: Array<{ lat: string; lon: string; display_name: string; type?: string }>;
+  let data: Array<{
+    lat: string;
+    lon: string;
+    display_name: string;
+    type?: string;
+    place_id?: number;
+  }>;
   try {
     data = (await res.json()) as typeof data;
   } catch {
@@ -502,7 +498,77 @@ export async function geocodeCandidates(
     lon: parseFloat(c.lon),
     label: c.display_name.split(",").slice(0, 3).join(", "),
     type: c.type ?? "",
+    placeId: c.place_id,
   }));
+}
+
+/** Dedupe key: stable place_id when present, else normalized identity. */
+function candidateKey(c: GeocodeCandidate): string {
+  return c.placeId != null
+    ? `id:${c.placeId}`
+    : `${c.label.toLowerCase()}|${c.lat.toFixed(5)}|${c.lon.toFixed(5)}`;
+}
+
+/** Cap for the merged candidate list (UI shows all, voice speaks top 5). */
+export const MERGED_CANDIDATE_LIMIT = 8;
+
+/**
+ * C1 — two-tier destination search:
+ *
+ *   1. LOCAL bounded search  — viewbox around the user + bounded=1
+ *                              (Nominatim ONLY searches inside the box)
+ *   2. GLOBAL search         — the original unbounded query
+ *
+ * Merge: ALL local results first (Nominatim's relevance order preserved),
+ * then global-only results, deduped, capped. Deterministic and explainable:
+ * "nearby relevant first, global fallback after" — never a pure distance
+ * sort, never a silent first pick. No location → single global search
+ * (unchanged behavior).
+ */
+export async function geocodeCandidates(
+  query: string,
+  bias?: GeoPoint
+): Promise<GeocodeCandidate[]> {
+  const globalUrl =
+    `${NOMINATIM_URL}?q=${encodeURIComponent(query)}` +
+    `&format=json&limit=5&countrycodes=in&accept-language=en`;
+
+  if (!bias) {
+    return nominatimSearch(globalUrl, query);
+  }
+
+  const boundedUrl =
+    `${NOMINATIM_URL}?q=${encodeURIComponent(query)}` +
+    `&format=json&limit=5&countrycodes=in&accept-language=en` +
+    `&viewbox=${bias.lon - 0.5},${bias.lat + 0.5},${bias.lon + 0.5},${bias.lat - 0.5}` +
+    `&bounded=1`;
+
+  const [localSettled, globalSettled] = await Promise.allSettled([
+    nominatimSearch(boundedUrl, query),
+    nominatimSearch(globalUrl, query),
+  ]);
+
+  const local = localSettled.status === "fulfilled" ? localSettled.value : [];
+  const global = globalSettled.status === "fulfilled" ? globalSettled.value : [];
+
+  if (!local.length && !global.length) {
+    // Both tiers found nothing (or both failed) → existing honest error.
+    if (localSettled.status === "rejected") throw localSettled.reason;
+    if (globalSettled.status === "rejected") throw globalSettled.reason;
+    throw new JourneyError("GEOCODE_EMPTY", undefined, query);
+  }
+
+  // Merge: local first, then global-only; dedupe (local occurrence wins).
+  const seen = new Set<string>();
+  const merged: GeocodeCandidate[] = [];
+  for (const candidate of [...local, ...global]) {
+    const key = candidateKey(candidate);
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(candidate);
+    }
+  }
+  return merged.slice(0, MERGED_CANDIDATE_LIMIT);
 }
 
 /** Single-result convenience wrapper (kept for API compatibility). */
