@@ -28,7 +28,7 @@ from slowapi.errors import RateLimitExceeded  # noqa: E402
 from slowapi.middleware import SlowAPIMiddleware  # noqa: E402
 from starlette.responses import JSONResponse  # noqa: E402
 
-from middleware.security import get_allowed_origins, limiter  # noqa: E402
+from middleware.security import get_allowed_origin_regex, get_allowed_origins, limiter  # noqa: E402
 from routers import analytics, navigate, tts, ask, document, grievance, whatsapp, guide, identify, simplify, verify, session  # noqa: E402
 
 logging.basicConfig(
@@ -50,6 +50,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=get_allowed_origins(),
+        allow_origin_regex=get_allowed_origin_regex(),
         # No credentials=True: the app uses no cookies and no browser-held
         # bearer tokens, so credentialed cross-origin requests are never
         # legitimate. Keeping the exact-origin allow-list (never "*").
