@@ -56,8 +56,13 @@ import { vibrate } from "@/lib/haptics";
 type Mode = "walking" | "driving";
 
 // Same wake words as the Navigate page (navigate/page.tsx) — one product
-// wake-word language across PFVB.
-const WAKE_WORDS = ["pathfinder", "pfvb", "पीएफवीबी", "पी एफ वी बी"];
+// wake-word language across PFVB. Devanagari variants included because the
+// hi-IN/mr-IN recognizers often TRANSLITERATE "Pathfinder" (पाथफाइंडर) —
+// cross-script fuzzy matching cannot catch those.
+const WAKE_WORDS = [
+  "pathfinder", "pfvb", "पीएफवीबी", "पी एफ वी बी",
+  "पाथफाइंडर", "पथफाइंडर", "पाथफिंडर",
+];
 
 interface Phase {
   state: "setup" | "summary" | "walking" | "arrived";
@@ -469,7 +474,7 @@ export default function JourneyPage() {
     action: h.run,
     description: h.description,
   }));
-  const { listening: voiceLoopListening } = useVoiceCommands({
+  const { listening: voiceLoopListening, lastHeard: voiceLoopHeard } = useVoiceCommands({
     enabled: phaseLabel === "walking",
     language: recognitionLocale(language),
     wakeWords: WAKE_WORDS,
@@ -627,16 +632,18 @@ export default function JourneyPage() {
                   🎤 {t.taskMicDenied}
                 </p>
               )}
-              {micState !== "denied" &&
-                (voiceLoopListening ? (
-                  <p className="vb-hint" aria-hidden="true">
-                    🎤 Listening for "Pathfinder" — try "how far", "where am I", "stop navigation".
-                  </p>
-                ) : (
-                  <p className="vb-hint" aria-hidden="true">
-                    🎤 Voice standby — say "Pathfinder" + a command.
-                  </p>
-                ))}
+              {micState !== "denied" && (
+                <p className="vb-hint">
+                  {voiceLoopListening
+                    ? '🎤 Listening — say "Pathfinder" + a command (how far / where am I / stop navigation)'
+                    : '🎤 Voice standby — say "Pathfinder" + a command.'}
+                </p>
+              )}
+              {voiceLoopHeard && (
+                <p className="vb-hint">
+                  🎤 Heard: "{voiceLoopHeard}"
+                </p>
+              )}
             </div>
 
             {phaseLabel === "summary" && (

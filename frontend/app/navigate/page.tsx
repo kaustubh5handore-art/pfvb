@@ -92,7 +92,10 @@ const MOTION_CUES: Record<Language, { native: string; roman: string }> = {
 // Levenshtein distance ≤2 inside the hook) — spelled-out acronyms like
 // "PFVB" mis-transcribe ("PFPVB"), real words don't. The acronym and
 // Devanagari variants stay as literal fallbacks.
-const WAKE_WORDS = ["pathfinder", "pfvb", "पीएफवीबी", "पी एफ वी बी"];
+const WAKE_WORDS = [
+  "pathfinder", "pfvb", "पीएफवीबी", "पी एफ वी बी",
+  "पाथफाइंडर", "पथफाइंडर", "पाथफिंडर",
+];
 
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);

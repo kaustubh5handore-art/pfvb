@@ -102,22 +102,26 @@ export const JOURNEY_HANDLER_KEYWORDS: Record<TaskHandlerId, string[]> = {
   whereAmI: [
     "मी कुठे आहे", "मी कुठे", "मैं कहाँ हूँ", "मैं कहां हूं", "where am i",
     "mi kuthe", "mai kahan", "kuthe mi", "நான் எங்கே",
+    "व्हेयर आई", "मैं कहां",
   ],
   howFar: [
     "किती लांब", "किती दूर", "कितना दूर", "कितनी दूर", "how far",
     "kitni door", "kitna dur", "kiti lamb", "எவ்வளவு தூரம்",
+    "हाउ फार",
   ],
   repeatStep: [
     "दोहरा", "दोहराओ", "फिर से बोलो", "फिर से", "दोबारा", "पुन्हा सांगा",
-    "पुन्हा", "repeat", "again", "punha", "dobara", "மீண்டும்",
+    "पुन्हा", "repeat", "again", "punha", "dobara", "மீण्टुम्",
+    "रिपीट",
   ],
   nextInstruction: [
     "अगला", "आगे का", "पुढचं", "पुढे काय", "next instruction", "next",
     "agla", "pudhe", "அடுத்த",
+    "नेक्स्ट",
   ],
   stopNavigation: [
     "रोको", "थांब", "रोक दो", "बंद करो", "बंद करा", "थांबवा",
-    "stop navigation", "stop guidance", "गाइडेंस बंद",
+    "stop navigation", "stop guidance", "गाइडेंस बंद", "स्टॉप",
     "rok do", "band karo", "band kara", "thamba", "நிறுத்து",
   ],
   changeDestination: [
