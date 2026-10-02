@@ -83,6 +83,10 @@ export default function JourneyPage() {
   const [activeStep, setActiveStep] = useState<number>(0);
   const [fixCount, setFixCount] = useState(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  // Phase B: hands-free voice control needs the microphone — its permission
+  // must be requested INSIDE the user's Start tap (Chrome blocks mic access
+  // that starts without a user gesture). "denied" → honest visible message.
+  const [micState, setMicState] = useState<"unknown" | "granted" | "denied">("unknown");
   // P0-2: destination disambiguation candidates (null = not in candidate phase).
   const [candidates, setCandidates] = useState<GeocodeCandidate[] | null>(null);
 
@@ -326,6 +330,17 @@ export default function JourneyPage() {
     vibrate("confirm");
     announce(t.guidanceStarted, "info");
     startTracking(route);
+    // Hands-free voice control: grab the microphone INSIDE this user tap so
+    // Chrome grants it (a loop starting later without a gesture is silently
+    // blocked). The stream is stopped immediately — SpeechRecognition does
+    // its own audio; this tap only secures the permission.
+    navigator.mediaDevices
+      ?.getUserMedia({ audio: true })
+      .then((stream) => {
+        stream.getTracks().forEach((track) => track.stop());
+        setMicState("granted");
+      })
+      .catch(() => setMicState("denied"));
   }, [route, startTracking, announce, t]);
 
   const cancel = useCallback(() => {
@@ -607,11 +622,21 @@ export default function JourneyPage() {
                   GPS updates received: {fixCount}
                 </p>
               )}
-              {voiceLoopListening && (
-                <p className="vb-hint" aria-hidden="true">
-                  🎤 Listening for "Pathfinder" — try "how far", "where am I", "stop navigation".
+              {micState === "denied" && (
+                <p className="vb-hint" role="status">
+                  🎤 {t.taskMicDenied}
                 </p>
               )}
+              {micState !== "denied" &&
+                (voiceLoopListening ? (
+                  <p className="vb-hint" aria-hidden="true">
+                    🎤 Listening for "Pathfinder" — try "how far", "where am I", "stop navigation".
+                  </p>
+                ) : (
+                  <p className="vb-hint" aria-hidden="true">
+                    🎤 Voice standby — say "Pathfinder" + a command.
+                  </p>
+                ))}
             </div>
 
             {phaseLabel === "summary" && (

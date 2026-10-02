@@ -117,6 +117,7 @@ export const journeyStrings: Record<
     taskNotGuiding: string;
     taskPlanFirst: string;
     taskHelp: string;
+    taskMicDenied: string;
     selectedCandidate: (n: number, label: string) => string;
     cancel: string;
     errors: Record<JourneyErrorCode, (detail?: string, query?: string) => string>;
@@ -150,6 +151,7 @@ export const journeyStrings: Record<
     taskNotGuiding: "Guidance isn't running right now.",
     taskPlanFirst: "Plan a destination first — then I can guide you.",
     taskHelp: "You can say: where am I, how far, repeat, next, stop navigation — or change destination.",
+    taskMicDenied: "Microphone is blocked — allow it in your browser settings to use voice control.",
     selectedCandidate: (n, label) => `Selected ${n}: ${label}.`,
     cancel: "Cancelled.",
     errors: {
@@ -192,6 +194,7 @@ export const journeyStrings: Record<
     taskNotGuiding: "अभी मार्गदर्शन चालू नहीं है।",
     taskPlanFirst: "पहले मंज़िल plan करें — फिर मैं रास्ता बता सकती हूँ।",
     taskHelp: "आप बोल सकते हैं: मैं कहाँ हूँ, कितना दूर, दोहराओ, अगला, रास्ता बंद करो — या मंज़िल बदल।",
+    taskMicDenied: "माइक्रोफ़ोन ब्लॉक है — आवाज़ से कंट्रोल के लिए browser settings में इसे allow करें।",
     selectedCandidate: (n, label) => `${n} चुना: ${label}.`,
     cancel: "रद्द कर दिया।",
     errors: {
@@ -233,6 +236,7 @@ export const journeyStrings: Record<
     taskNotGuiding: "सध्या मार्गदर्शन सुरू नाही.",
     taskPlanFirst: "आधी मंजिल plan करा — मग मी रस्ता सांगू शकते.",
     taskHelp: "तुम्ही म्हणू शकता: मी कुठे आहे, किती लांब, पुन्हा सांगा, पुढचं, मार्गदर्शन थांबवा — किंवा मंजिल बदल.",
+    taskMicDenied: "मायक्रोफोन ब्लॉक आहे — आवाजाने नियंत्रणासाठी browser settings मध्ये तो allow करा.",
     selectedCandidate: (n, label) => `${n} निवडले: ${label}.`,
     cancel: "रद्द केलं.",
     errors: {
@@ -274,6 +278,7 @@ export const journeyStrings: Record<
     taskNotGuiding: "தற்போது வழிகாட்டல் இயங்கவில்லை.",
     taskPlanFirst: "முதலில் இலக்கைத் திட்டமிடுங்கள் — பிறகு நான் வழி காட்டுகிறேன்.",
     taskHelp: "நீங்கள் சொல்லலாம்: நான் எங்கே, எவ்வளவு தூரம், மீண்டும், அடுத்து, வழிகாட்டலை நிறுத்து — அல்லது இலக்கை மாற்று.",
+    taskMicDenied: "மைக்கு தடுக்கப்பட்டுள்ளது — குரல் கட்டுப்பாட்டுக்கு browser settings-ல் அனுமதிக்கவும்.",
     selectedCandidate: (n, label) => `${n} தேர்வு: ${label}.`,
     cancel: "ரத்து செய்யப்பட்டது.",
     errors: {
