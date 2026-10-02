@@ -55,7 +55,15 @@ describe("SCENARIO A — blind or low-vision user", () => {
     vi.unstubAllGlobals();
   });
   it("question-shaped asks still route to Ask", () => {
-    expect(matchIntent("How do I get to the ration office?")).toBeNull();
+    // Generic information questions remain Ask (Step 14 did NOT remove the
+    // question gate)...
+    expect(matchIntent("What documents do I need for a ration card?")).toBeNull();
+    // ...but destination-navigation questions are now recognized as the
+    // navigation GOAL and route to Journey (Step 14 Part C), not Ask.
+    expect(matchIntent("How do I get to the ration office?")).toMatchObject({
+      type: "open_feature",
+      route: "/journey",
+    });
   });
 });
 

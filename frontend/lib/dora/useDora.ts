@@ -74,6 +74,24 @@ export function useDora() {
   // the in-flight Ask request.
   const lastFeatureRouteRef = useRef<string | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
+  // Voice-first greeting: in voice mode Dora speaks its intro ONCE on
+  // entry through the existing speak() path — the text greeting stays
+  // visible for accessibility. Listening is never auto-started: the
+  // microphone remains an explicit user action everywhere. The effect
+  // waits for the persisted settings to load (useSettings hydrates after
+  // mount), and greetedRef keeps it to a single greeting per entry.
+  const greetedRef = useRef(false);
+  useEffect(() => {
+    if (greetedRef.current) return;
+    if (!settings.doraVoiceMode) return;
+    greetedRef.current = true;
+    const profile = getCapabilityProfile(settings);
+    if (!getInteractionStrategy(profile).speechUsable) return;
+    speak(messages[0]?.text ?? "");
+    // Deliberately narrow dep: fires once when voice mode is present
+    // (either hydrated from the store or enabled by the user later).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.doraVoiceMode]);
 
   const speak = useCallback(
     (text: string) => {

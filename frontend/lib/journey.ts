@@ -7,11 +7,23 @@
  *   - Routing:   OSRM community servers — real route geometry, distances,
  *                durations, and maneuver steps
  *
+ * Phase A (P0-1/P0-2):
+ *   - Instructions and spoken strings exist in ALL FOUR PFVB languages
+ *     (english/hindi/marathi/tamil) — the page passes the centralized
+ *     primaryLanguage; no page-local two-language limitation.
+ *   - geocodeCandidates() returns up to 5 candidates so ambiguous inputs
+ *     ("college", "bus stand") can be resolved BY THE USER — never a silent
+ *     first-result selection. Deterministic: no AI involved.
+ *
  * HONEST SCOPE: this is OpenStreetMap routing, not Google's — excellent for
  * walking/driving demos, no transit itineraries (transit users get a Google
  * Maps handoff from the Travel page instead). Free community endpoints are
  * rate-limited; fine for a single user's journey, not for heavy fleet use.
  */
+
+import type { Settings } from "./settings";
+
+export type JourneyLanguage = Settings["primaryLanguage"];
 
 export interface GeoPoint {
   lat: number;
@@ -20,6 +32,13 @@ export interface GeoPoint {
 
 export interface GeocodeResult extends GeoPoint {
   label: string;
+}
+
+/** One Nominatim candidate presented to the user for disambiguation. */
+export interface GeocodeCandidate extends GeoPoint {
+  label: string;
+  /** OSM place type where available, e.g. "college", "bus_stop". */
+  type: string;
 }
 
 export interface JourneyStep {
@@ -41,69 +60,419 @@ export interface JourneyRoute {
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 
-export async function geocodeDestination(query: string): Promise<GeocodeResult> {
-  const url =
-    `${NOMINATIM_URL}?q=${encodeURIComponent(query)}` +
-    `&format=json&limit=1&countrycodes=in&accept-language=en`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(`Could not search for that place (${res.status}).`);
-  const data = (await res.json()) as Array<{ lat: string; lon: string; display_name: string }>;
-  if (!data.length) throw new Error(`Could not find "${query}". Try a landmark name.`);
-  const first = data[0];
-  return {
-    lat: parseFloat(first.lat),
-    lon: parseFloat(first.lon),
-    label: first.display_name.split(",").slice(0, 3).join(", "),
-  };
+/** Typed failure codes — the page maps them to localized spoken strings. */
+export type JourneyErrorCode =
+  | "GEOCODE_EMPTY"
+  | "GEOCODE_STATUS"
+  | "GEOCODE_FAILED"
+  | "ROUTE_STATUS"
+  | "ROUTE_EMPTY"
+  | "ROUTE_NOSTEPS"
+  | "ROUTE_COORDS"
+  | "ROUTE_FAILED";
+
+export class JourneyError extends Error {
+  code: JourneyErrorCode;
+  status?: number;
+  query?: string;
+
+  constructor(code: JourneyErrorCode, status?: number, query?: string) {
+    super(code);
+    this.code = code;
+    this.status = status;
+    this.query = query;
+  }
 }
 
-/** Synthesise a spoken instruction from OSRM maneuver data. */
+/**
+ * All spoken/visible Journey strings in the four PFVB languages. Pure data —
+ * unit-testable, and the single source the page renders AND speaks.
+ */
+export const journeyStrings: Record<
+  JourneyLanguage,
+  {
+    destinationLabel: string;
+    destinationPlaceholder: string;
+    planning: string;
+    planButton: string;
+    startButton: string;
+    stopButton: string;
+    gettingLocation: string;
+    findingDestination: string;
+    planningRoute: string;
+    summary: (label: string, km: string, minutes: number, firstStep: string) => string;
+    guidanceStarted: string;
+    guidanceStopped: string;
+    arrivedSpoken: string;
+    arrivedTitle: string;
+    planAnother: string;
+    thenMetres: (m: number) => string;
+    gpsUnavailable: string;
+    gpsPermission: string;
+    gpsNoFix: string;
+    foundMultiple: string;
+    choosePrompt: (max: number) => string;
+    pickAgain: (max: number) => string;
+    selectedCandidate: (n: number, label: string) => string;
+    cancel: string;
+    errors: Record<JourneyErrorCode, (detail?: string, query?: string) => string>;
+  }
+> = {
+  english: {
+    destinationLabel: "Where should I guide you?",
+    destinationPlaceholder: "e.g. Mangalore railway station",
+    planning: "Planning…",
+    planButton: "🧭 Plan my journey",
+    startButton: "▶ Start guided journey",
+    stopButton: "✕ Stop guidance",
+    gettingLocation: "Getting your location…",
+    findingDestination: "Finding your destination…",
+    planningRoute: "Planning the route…",
+    summary: (label, km, minutes, firstStep) =>
+      `Route to ${label}: ${km} kilometres, about ${minutes} minutes. First: ${firstStep}`,
+    guidanceStarted: "Guided journey started. I will speak at every turn.",
+    guidanceStopped: "Guidance stopped.",
+    arrivedSpoken: "You have reached your destination. Well done!",
+    arrivedTitle: "You have arrived! 🎉",
+    planAnother: "Plan another journey",
+    thenMetres: (m) => `Then ${Math.round(m / 10) * 10} metres to go.`,
+    gpsUnavailable: "GPS is not available on this device.",
+    gpsPermission: "Allow location permission.",
+    gpsNoFix: "No GPS fix yet — try outdoors or near a window.",
+    foundMultiple: "Dora found multiple places:",
+    choosePrompt: (max) => `Please say 1 or up to ${max}.`,
+    pickAgain: (max) => `Please say a number from 1 to ${max}.`,
+    selectedCandidate: (n, label) => `Selected ${n}: ${label}.`,
+    cancel: "Cancelled.",
+    errors: {
+      GEOCODE_EMPTY: (_d, q) => `Could not find "${q ?? "that place"}". Try a landmark name.`,
+      GEOCODE_STATUS: (d) => `Could not search for that place (${d ?? "error"}).`,
+      GEOCODE_FAILED: () => "Could not reach the place search. Check your internet and try again.",
+      ROUTE_STATUS: (d) => `Routing service error (${d ?? "error"}). Try again.`,
+      ROUTE_EMPTY: () => "No route found between these points.",
+      ROUTE_NOSTEPS: () => "Route came back without steps. Try again.",
+      ROUTE_FAILED: () => "Could not reach the routing service. Check your internet and try again.",
+      ROUTE_COORDS: () =>
+        "Those locations could not be used for routing. Please pick the destination again.",
+    },
+  },
+  hindi: {
+    destinationLabel: "मैं आपको कहाँ तक रास्ता दिखाऊँ?",
+    destinationPlaceholder: "जैसे: मंगलोर रेलवे स्टेशन",
+    planning: "योजना बन रही है…",
+    planButton: "🧭 मेरा रास्ता बनाएँ",
+    startButton: "▶ मार्गदर्शन शुरू करें",
+    stopButton: "✕ मार्गदर्शन बंद करें",
+    gettingLocation: "आपकी लोकेशन ले रहा हूँ…",
+    findingDestination: "मंज़िल खोज रहा हूँ…",
+    planningRoute: "रास्ता तैयार कर रहा हूँ…",
+    summary: (label, km, minutes, firstStep) =>
+      `${label} तक रास्ता: ${km} किलोमीटर, लगभग ${minutes} मिनट। पहला कदम: ${firstStep}`,
+    guidanceStarted: "मार्गदर्शन शुरू। मैं हर मोड़ पर बोलूंगा।",
+    guidanceStopped: "मार्गदर्शन बंद कर दिया।",
+    arrivedSpoken: "मंज़िल पहुंच गए! बहुत बढ़िया।",
+    arrivedTitle: "मंज़िल पहुंच गए! 🎉",
+    planAnother: "नया रास्ता बनाएँ",
+    thenMetres: (m) => `फिर ${Math.round(m / 10) * 10} मीटर बाकी।`,
+    gpsUnavailable: "इस डिवाइस में GPS उपलब्ध नहीं है।",
+    gpsPermission: "कृपया लोकेशन की अनुमति दें।",
+    gpsNoFix: "GPS सिग्नल नहीं मिल रहा। बाहर या खुली जगह में आज़माएं।",
+    foundMultiple: "डोरा को कई जगहें मिलीं:",
+    choosePrompt: (max) => `कृपया 1 से ${max} तक में से एक बोलें।`,
+    pickAgain: (max) => `कृपया 1 से ${max} तक में से कोई एक संख्या बोलें।`,
+    selectedCandidate: (n, label) => `${n} चुना: ${label}.`,
+    cancel: "रद्द कर दिया।",
+    errors: {
+      GEOCODE_EMPTY: (_d, q) => `"${q ?? "वह जगह"}" नहीं मिली। किसी प्रमुख जगह का नाम आज़माएँ।`,
+      GEOCODE_STATUS: (d) => `जगह खोजने में समस्या (${d ?? "error"})।`,
+      GEOCODE_FAILED: () => "जगह खोजने की सेवा तक पहुँच नहीं पा रहे। इंटरनेट जाँचें और फिर कोशिश करें।",
+      ROUTE_STATUS: (d) => `रास्ता सेवा में समस्या (${d ?? "error"})। फिर कोशिश करें।`,
+      ROUTE_EMPTY: () => "इन दोनों जगहों के बीच रास्ता नहीं मिला।",
+      ROUTE_NOSTEPS: () => "रास्ते में कदम नहीं मिले। फिर कोशिश करें।",
+      ROUTE_FAILED: () => "रास्ता सेवा तक पहुँच नहीं पा रहे। इंटरनेट जाँचें और फिर कोशिश करें।",
+      ROUTE_COORDS: () => "इन जगहों का उपयोग रास्ते के लिए नहीं हो सका। कृपया मंज़िल फिर चुनें।",
+    },
+  },
+  marathi: {
+    destinationLabel: "मी तुम्हाला कुठपर्यंत रस्ता दाखवू?",
+    destinationPlaceholder: "उदा. मंगळूर रेल्वे स्थानक",
+    planning: "नकाशा तयार होतो आहे…",
+    planButton: "🧭 माझा रस्ता बनवा",
+    startButton: "▶ मार्गदर्शन सुरू करा",
+    stopButton: "✕ मार्गदर्शन थांबवा",
+    gettingLocation: "तुमचे स्थान घेत आहे…",
+    findingDestination: "मंजिल शोधत आहे…",
+    planningRoute: "रस्ता तयार करत आहे…",
+    summary: (label, km, minutes, firstStep) =>
+      `${label} पर्यंत रस्ता: ${km} किलोमीटर, जवळपास ${minutes} मिनिटे. पहिले पाऊल: ${firstStep}`,
+    guidanceStarted: "मार्गदर्शन सुरू. प्रत्येक वळणावर मी सांगेन.",
+    guidanceStopped: "मार्गदर्शन थांबवलं.",
+    arrivedSpoken: "तुम्ही मंजिलीवर पोहोचला आहात! शाब्बास!",
+    arrivedTitle: "मंजिलीवर पोहोचला! 🎉",
+    planAnother: "नवीन रस्ता बनवा",
+    thenMetres: (m) => `पुढे ${Math.round(m / 10) * 10} मीटर बाकी.`,
+    gpsUnavailable: "या डिव्हाइसवर GPS उपलब्ध नाही.",
+    gpsPermission: "कृपया स्थानाची परवानगी द्या.",
+    gpsNoFix: "GPS सिग्नल मिळत नाहीये. बाहेर किंवा मोकळ्या जागी प्रयत्न करा.",
+    foundMultiple: "डोराला अनेक जागा आढळल्या:",
+    choosePrompt: (max) => `कृपया 1 ते ${max} पैकी एक सांगा.`,
+    pickAgain: (max) => `कृपया 1 ते ${max} पैकी एक क्रमांक सांगा.`,
+    selectedCandidate: (n, label) => `${n} निवडले: ${label}.`,
+    cancel: "रद्द केलं.",
+    errors: {
+      GEOCODE_EMPTY: (_d, q) => `"${q ?? "ती जागा"}" सापडली नाही. कोणत्यातरी प्रमुख जागेचं नाव द्या.`,
+      GEOCODE_STATUS: (d) => `जागा शोधण्यात अडचण (${d ?? "error"}).`,
+      GEOCODE_FAILED: () => "जागा शोधण्याच्या सेवेपर्यंत पोहोचत नाहीये. इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.",
+      ROUTE_STATUS: (d) => `रस्ता सेवेत अडचण (${d ?? "error"}). पुन्हा प्रयत्न करा.`,
+      ROUTE_EMPTY: () => "या दोन ठिकाणांमध्ये रस्ता सापडला नाही.",
+      ROUTE_NOSTEPS: () => "रस्त्यात पायऱ्या नाहीत. पुन्हा प्रयत्न करा.",
+      ROUTE_FAILED: () => "रस्ता सेवेपर्यंत पोहोचत नाहीये. इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.",
+      ROUTE_COORDS: () => "या ठिकाणी रस्त्यासाठी वापरता येणार नाहीत. कृपया मंजिल पुन्हा निवडा.",
+    },
+  },
+  tamil: {
+    destinationLabel: "எங்கு வழி காட்ட வேண்டும்?",
+    destinationPlaceholder: "உதா: மங்களூரு ரயில் நிலையம்",
+    planning: "திட்டமிடப்படுகிறது…",
+    planButton: "🧭 எனக்கு வழியைத் திட்டமிடு",
+    startButton: "▶ வழிகாட்டலைத் தொடங்கு",
+    stopButton: "✕ வழிகாட்டலை நிறுத்து",
+    gettingLocation: "உங்கள் இருப்பிடத்தைப் பெறுகிறேன்…",
+    findingDestination: "இலக்கைத் தேடுகிறேன்…",
+    planningRoute: "வழியைத் தயாரிக்கிறேன்…",
+    summary: (label, km, minutes, firstStep) =>
+      `${label} வரை வழி: ${km} கிலோமீட்டர், சுமார் ${minutes} நிமிடங்கள். முதல் படி: ${firstStep}`,
+    guidanceStarted: "வழிகாட்டல் தொடங்கியது. ஒவ்வொரு திருப்பத்திலும் நான் சொல்கிறேன்.",
+    guidanceStopped: "வழிகாட்டல் நிறுத்தப்பட்டது.",
+    arrivedSpoken: "நீங்கள் இலக்கை அடைந்துவிட்டீர்கள்! வாழ்த்துகள்!",
+    arrivedTitle: "இலக்கை அடைந்தீர்கள்! 🎉",
+    planAnother: "புதிய வழியைத் திட்டமிடுங்கள்",
+    thenMetres: (m) => `மேலும் ${Math.round(m / 10) * 10} மீட்டர் தூரம்.`,
+    gpsUnavailable: "இந்த சாதனத்தில் GPS இல்லை.",
+    gpsPermission: "இருப்பிட அனுமதியை வழங்கவும்.",
+    gpsNoFix: "GPS சிக்னல் கிடைக்கவில்லை. வெளியே அல்லது திறந்த இடத்தில் முயற்சிக்கவும்.",
+    foundMultiple: "டோராவுக்கு பல இடங்கள் கிடைத்தன:",
+    choosePrompt: (max) => `1 முதல் ${max} வரை ஒன்றைச் சொல்லுங்கள்.`,
+    pickAgain: (max) => `1 முதல் ${max} வரை ஒரு எண்ணைச் சொல்லுங்கள்.`,
+    selectedCandidate: (n, label) => `${n} தேர்வு: ${label}.`,
+    cancel: "ரத்து செய்யப்பட்டது.",
+    errors: {
+      GEOCODE_EMPTY: (_d, q) => `"${q ?? "அந்த இடம்"}" கிடைக்கவில்லை. ஒரு முக்கிய இடத்தின் பெயரை முயற்சிக்கவும்.`,
+      GEOCODE_STATUS: (d) => `இடத் தேடலில் பிரச்சனை (${d ?? "error"}).`,
+      GEOCODE_FAILED: () => "இடத் தேடல் சேவையை அணுக முடியவில்லை. இணையத்தைச் சரிபார்த்து முயற்சிக்கவும்.",
+      ROUTE_STATUS: (d) => `வழி சேவையில் பிரச்சனை (${d ?? "error"}). மீண்டும் முயற்சிக்கவும்.`,
+      ROUTE_EMPTY: () => "இந்த இரண்டு இடங்களுக்கும் இடையே வழி கிடைக்கவில்லை.",
+      ROUTE_NOSTEPS: () => "வழியில் படிகள் இல்லை. மீண்டும் முயற்சிக்கவும்.",
+      ROUTE_FAILED: () => "வழி சேவையை அணுக முடியவில்லை. இணையத்தைச் சரிபார்த்து முயற்சிக்கவும்.",
+      ROUTE_COORDS: () => "இந்த இடங்களை வழிக்குப் பயன்படுத்த முடியவில்லை. தயவுசெய்து இலக்கை மீண்டும் தேர்ந்தெடுக்கவும்.",
+    },
+  },
+};
+
+/** Localize a JourneyError for display and speech. */
+export function journeyErrorMessage(
+  err: unknown,
+  lang: JourneyLanguage
+): string {
+  const t = journeyStrings[lang];
+  if (err instanceof JourneyError) {
+    return t.errors[err.code](err.status ? String(err.status) : undefined, err.query);
+  }
+  return t.errors.ROUTE_FAILED();
+}
+
+/**
+ * Parse a spoken/typed selection into a candidate index (0-based), or null
+ * when the input is not a valid number. Deterministic, all four languages,
+ * digits + cardinal words + "number N" / ordinal "second". NEVER guesses.
+ */
+export function parseSpokenIndex(text: string, max: number): number | null {
+  const t = (text ?? "").toLowerCase().trim();
+  if (!t) return null;
+
+  const digit = t.match(/(?:^|\D)([1-9])(?:\D|$)/);
+  const DIGIT_WORDS: Array<[string[], number]> = [
+    [["1", "one", "एक", "एक", "ஒன்று", "first", "पहला", "पहिला", "முதல்"], 0],
+    [["2", "two", "दो", "दोन", "இரண்டு", "second", "दूसरा", "दुसरा", "दुसरे", "இரண்டாவது"], 1],
+    [["3", "three", "तीन", "तीन", "மூன்று", "third", "तीसरा", "तिसरा", "மூன்றாவது"], 2],
+    [["4", "four", "चार", "चार", "நான்கு", "fourth", "चौथा", "चौथा", "நான்காவது"], 3],
+    [["5", "five", "पाँच", "पाच", "ஐந்து", "fifth", "पांचवा", "पाचवा", "ஐந்தாவது"], 4],
+  ];
+  for (const [words, index] of DIGIT_WORDS) {
+    for (const w of words) {
+      const hit = t === w || t.includes(` ${w} `) || t.startsWith(`${w} `) || t.endsWith(` ${w}`);
+      if (hit) return index < max ? index : null;
+    }
+  }
+  if (digit) {
+    const index = Number(digit[1]) - 1;
+    return index >= 0 && index < max ? index : null;
+  }
+  return null;
+}
+
+/** Synthesise a spoken instruction from OSRM maneuver data — 4 languages. */
 function buildInstruction(
   type: string,
   modifier: string | undefined,
   name: string,
   distance: number,
-  hindi: boolean
+  lang: JourneyLanguage
 ): string {
-  const onto = name ? (hindi ? " पर" : ` onto ${name}`) : hindi ? "" : "";
-  const distHindi =
-    distance >= 1000
-      ? `${(distance / 1000).toFixed(1)} किलोमीटर`
-      : `${Math.round(distance / 10) * 10} मीटर`;
-  const distEng =
-    distance >= 1000
-      ? `${(distance / 1000).toFixed(1)} kilometres`
-      : `${Math.round(distance / 10) * 10} metres`;
+  const hindi = lang === "hindi";
+  const onto =
+    name
+      ? hindi
+        ? ` ${name} पर`
+        : lang === "marathi"
+          ? ` ${name} वर`
+          : lang === "tamil"
+            ? ` ${name} நோக்கி`
+            : ` onto ${name}`
+      : "";
+  const dist =
+    lang === "english"
+      ? distance >= 1000
+        ? `${(distance / 1000).toFixed(1)} kilometres`
+        : `${Math.round(distance / 10) * 10} metres`
+      : lang === "hindi"
+        ? distance >= 1000
+          ? `${(distance / 1000).toFixed(1)} किलोमीटर`
+          : `${Math.round(distance / 10) * 10} मीटर`
+        : lang === "marathi"
+          ? distance >= 1000
+            ? `${(distance / 1000).toFixed(1)} किलोमीटर`
+            : `${Math.round(distance / 10) * 10} मीटर`
+          : distance >= 1000
+            ? `${(distance / 1000).toFixed(1)} கிலோமீட்டர்`
+            : `${Math.round(distance / 10) * 10} மீட்டர்`;
+  const sideLeft = hindi ? "बाएं" : lang === "marathi" ? "डावीकडे" : "இடதுபுறம்";
+  const sideRight = hindi ? "दाएं" : lang === "marathi" ? "उजवीकडे" : "வலதுபுறம்";
+  const side = modifier === "left" ? sideLeft : modifier === "right" ? sideRight : "";
 
   switch (type) {
     case "depart":
-      return hindi
-        ? `शुरू करें${onto} — ${distHindi} तक सीधे चलें।`
-        : `Start${onto} — continue ${distEng}.`;
+      if (lang === "english") return `Start${onto} — continue ${dist}.`;
+      if (hindi) return `शुरू करें${onto} — ${dist} तक सीधे चलें।`;
+      if (lang === "marathi") return `सुरुवात करा${onto} — ${dist} इतके सरळ चला.`;
+      return `தொடங்குங்கள்${onto} — ${dist} நேராக செல்லுங்கள்.`;
     case "turn":
-      if (modifier === "left") return hindi ? `बाएं मुड़ें${onto} — ${distHindi}।` : `Turn left${onto} — ${distEng}.`;
-      if (modifier === "right") return hindi ? `दाएं मुड़ें${onto} — ${distHindi}।` : `Turn right${onto} — ${distEng}.`;
-      if (modifier === "straight") return hindi ? `सीधे चलते रहें — ${distHindi}।` : `Continue straight — ${distEng}.`;
-      return hindi ? `${modifier ?? "मुड़ें"}${onto} — ${distHindi}।` : `Take the ${modifier ?? "turn"}${onto} — ${distEng}.`;
+      if (modifier === "left") {
+        if (lang === "english") return `Turn left${onto} — ${dist}.`;
+        if (hindi) return `बाएं मुड़ें${onto} — ${dist}।`;
+        if (lang === "marathi") return `डावीकडे वळा${onto} — ${dist}.`;
+        return `இடதுபுறம் திரும்புங்கள்${onto} — ${dist}.`;
+      }
+      if (modifier === "right") {
+        if (lang === "english") return `Turn right${onto} — ${dist}.`;
+        if (hindi) return `दाएं मुड़ें${onto} — ${dist}।`;
+        if (lang === "marathi") return `उजवीकडे वळा${onto} — ${dist}.`;
+        return `வலதுபுறம் திரும்புங்கள்${onto} — ${dist}.`;
+      }
+      if (modifier === "straight") {
+        if (lang === "english") return `Continue straight — ${dist}.`;
+        if (hindi) return `सीधे चलते रहें — ${dist}।`;
+        if (lang === "marathi") return `सरळ चलत रहा — ${dist}.`;
+        return `நேராக செல்லுங்கள் — ${dist}.`;
+      }
+      if (lang === "english") return `Take the ${modifier ?? "turn"}${onto} — ${dist}.`;
+      if (hindi) return `${modifier ?? "मुड़ें"}${onto} — ${dist}।`;
+      return `${side || (lang === "marathi" ? "वळा" : "திரும்பு")}${onto} — ${dist}.`;
     case "end of road":
-      return hindi
-        ? `सड़क के अंत पर ${modifier === "left" ? "बाएं" : modifier === "right" ? "दाएं" : ""} मुड़ें${onto} — ${distHindi}।`
-        : `At the end of the road, turn ${modifier ?? "right"}${onto} — ${distEng}.`;
+      if (lang === "english")
+        return `At the end of the road, turn ${modifier ?? "right"}${onto} — ${dist}.`;
+      if (hindi)
+        return `सड़क के अंत पर ${side} मुड़ें${onto} — ${dist}।`;
+      if (lang === "marathi")
+        return `रस्त्याच्या शेवटी ${side} वळा${onto} — ${dist}.`;
+      return `சாலையின் முடிவில் ${side} திரும்புங்கள்${onto} — ${dist}.`;
     case "roundabout":
-      return hindi ? `गोल चक्कर से निकलें${onto} — ${distHindi}।` : `At the roundabout, exit${onto} — ${distEng}.`;
+      if (lang === "english") return `At the roundabout, exit${onto} — ${dist}.`;
+      if (hindi) return `गोल चक्कर से निकलें${onto} — ${dist}।`;
+      if (lang === "marathi") return `गोळ्यातून बाहेर पडा${onto} — ${dist}.`;
+      return `சுற்றுவளையத்திலிருந்து வெளியேறுங்கள்${onto} — ${dist}.`;
     case "new name":
-      return hindi ? `सीधे चलते रहें${onto} — ${distHindi}।` : `Continue${onto} — ${distEng}.`;
+      if (lang === "english") return `Continue${onto} — ${dist}.`;
+      if (hindi) return `सीधे चलते रहें${onto} — ${dist}।`;
+      if (lang === "marathi") return `सरळ चलत रहा${onto} — ${dist}.`;
+      return `நேராக செல்லுங்கள்${onto} — ${dist}.`;
     case "merge":
-      return hindi ? `सड़क में शामिल हों${onto} — ${distHindi}।` : `Merge${onto} — ${distEng}.`;
+      if (lang === "english") return `Merge${onto} — ${dist}.`;
+      if (hindi) return `सड़क में शामिल हों${onto} — ${dist}।`;
+      if (lang === "marathi") return `रस्त्यात सामील व्हा${onto} — ${dist}.`;
+      return `சாலையில் இணையுங்கள்${onto} — ${dist}.`;
     case "fork":
-      return hindi
-        ? `फोर्क में ${modifier === "left" ? "बाएं" : "दाएं"} जाएं${onto} — ${distHindi}।`
-        : `At the fork, keep ${modifier ?? "right"}${onto} — ${distEng}.`;
+      if (lang === "english") return `At the fork, keep ${modifier ?? "right"}${onto} — ${dist}.`;
+      if (hindi) return `फोर्क में ${side || "दाएं"} जाएं${onto} — ${dist}।`;
+      if (lang === "marathi") return `दुभाज्यात ${side || "उजवीकडे"} जा${onto} — ${dist}.`;
+      return `பிரிவில் ${side || "வலதுபுறம்"} செல்லுங்கள்${onto} — ${dist}.`;
     case "arrive":
-      return hindi ? "मंज़िल पहुंच गए।" : "You have arrived at your destination.";
+      if (lang === "english") return "You have arrived at your destination.";
+      if (hindi) return "मंज़िल पहुंच गए।";
+      if (lang === "marathi") return "मंजिलीवर पोहोचला आहात.";
+      return "நீங்கள் இலக்கை அடைந்துவிட்டீர்கள்.";
     default:
-      return hindi ? `आगे बढ़ें — ${distHindi}।` : `Continue — ${distEng}.`;
+      if (lang === "english") return `Continue — ${dist}.`;
+      if (hindi) return `आगे बढ़ें — ${dist}।`;
+      if (lang === "marathi") return `पुढे जा — ${dist}.`;
+      return `தொடர்ந்து செல்லுங்கள் — ${dist}.`;
   }
+}
+
+/**
+ * Geocode a destination query into up to 5 candidates (P0-2). The CALLER
+ * resolves ambiguity — a single result may be auto-selected, multiple
+ * results must be presented to the user. Never a silent first choice.
+ */
+export async function geocodeCandidates(query: string): Promise<GeocodeCandidate[]> {
+  const url =
+    `${NOMINATIM_URL}?q=${encodeURIComponent(query)}` +
+    `&format=json&limit=5&countrycodes=in&accept-language=en`;
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  } catch {
+    throw new JourneyError("GEOCODE_FAILED");
+  }
+  if (!res.ok) throw new JourneyError("GEOCODE_STATUS", res.status);
+  let data: Array<{ lat: string; lon: string; display_name: string; type?: string }>;
+  try {
+    data = (await res.json()) as typeof data;
+  } catch {
+    throw new JourneyError("GEOCODE_STATUS", res.status);
+  }
+  if (!data.length) throw new JourneyError("GEOCODE_EMPTY", undefined, query);
+  return data.map((c) => ({
+    lat: parseFloat(c.lat),
+    lon: parseFloat(c.lon),
+    label: c.display_name.split(",").slice(0, 3).join(", "),
+    type: c.type ?? "",
+  }));
+}
+
+/** Single-result convenience wrapper (kept for API compatibility). */
+export async function geocodeDestination(query: string): Promise<GeocodeResult> {
+  const [first] = await geocodeCandidates(query);
+  return { lat: first.lat, lon: first.lon, label: first.label };
+}
+
+/**
+ * Runtime coordinate validation (micro-hardening): geocoded values come
+ * from a third-party JSON response via parseFloat and the user's GPS, and
+ * they are interpolated into the OSRM request URL. Both ends are validated
+ * as finite numbers within the geographic ranges BEFORE any request URL is
+ * constructed. Invalid input raises the existing typed error path — no
+ * request is sent, no fallback coordinates are invented.
+ */
+export function isValidCoordinate(point: GeoPoint): boolean {
+  return (
+    Number.isFinite(point.lat) &&
+    Number.isFinite(point.lon) &&
+    point.lat >= -90 &&
+    point.lat <= 90 &&
+    point.lon >= -180 &&
+    point.lon <= 180
+  );
 }
 
 /** Fetch a route; profile picks the right free OSRM server per travel mode. */
@@ -111,8 +480,11 @@ export async function fetchRoute(
   mode: "walking" | "driving",
   from: GeoPoint,
   to: GeoPoint,
-  hindi: boolean
+  lang: JourneyLanguage
 ): Promise<JourneyRoute> {
+  if (!isValidCoordinate(from) || !isValidCoordinate(to)) {
+    throw new JourneyError("ROUTE_COORDS");
+  }
   const server =
     mode === "walking"
       ? "https://routing.openstreetmap.de/routed-foot/route/v1/foot"
@@ -121,11 +493,33 @@ export async function fetchRoute(
     `${server}/${from.lon},${from.lat};${to.lon},${to.lat}` +
     `?overview=false&alternatives=false&steps=true`;
 
-  const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new Error(`Routing service error (${res.status}). Try again.`);
-  const json = await res.json();
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  } catch {
+    throw new JourneyError("ROUTE_FAILED");
+  }
+  if (!res.ok) throw new JourneyError("ROUTE_STATUS", res.status);
+  let json: {
+    routes?: Array<{
+      distance?: number;
+      duration?: number;
+      legs?: Array<{
+        steps?: Array<{
+          name?: string;
+          distance?: number;
+          maneuver?: { type?: string; modifier?: string; location?: [number, number] };
+        }>;
+      }>;
+    }>;
+  };
+  try {
+    json = await res.json();
+  } catch {
+    throw new JourneyError("ROUTE_STATUS", res.status);
+  }
   const route = json?.routes?.[0];
-  if (!route) throw new Error("No route found between these points.");
+  if (!route) throw new JourneyError("ROUTE_EMPTY");
 
   const steps: JourneyStep[] = [];
   for (const leg of route.legs ?? []) {
@@ -138,7 +532,7 @@ export async function fetchRoute(
           step.maneuver?.modifier,
           stepName,
           step.distance ?? 0,
-          hindi
+          lang
         ),
         name: stepName,
         distance: step.distance ?? 0,
@@ -148,7 +542,7 @@ export async function fetchRoute(
       });
     }
   }
-  if (!steps.length) throw new Error("Route came back without steps. Try again.");
+  if (!steps.length) throw new JourneyError("ROUTE_NOSTEPS");
 
   return {
     distance: route.distance ?? 0,

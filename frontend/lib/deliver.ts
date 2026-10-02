@@ -14,6 +14,14 @@
  *   auto       → voice + vibrate + flash (current app default)
  */
 
+import { readStoredSettings } from "./settings";
+import {
+  selectVoice,
+  SPEECH_LANG_MAP,
+  type VoiceLanguage,
+  type VoiceLike,
+} from "./voiceSelect";
+
 export type AlertMode = "auto" | "blind" | "deaf" | "deafblind" | "motor";
 export type AlertKind = "info" | "warning" | "critical";
 
@@ -106,11 +114,23 @@ function ringBeeps(kind: AlertKind): void {
   }
 }
 
-function speakText(text: string): void {
+function speakText(text: string, language?: VoiceLanguage): void {
   try {
+    // P0-3: announcements honor the user's language, a matching installed
+    // voice (shared selector — the SAME logic Navigate's queue uses), and
+    // the speechRate from pathfinder_settings. No second voice system.
+    const settings = readStoredSettings();
+    const lang: VoiceLanguage =
+      language ?? (settings.primaryLanguage as VoiceLanguage);
+    const voices = window.speechSynthesis.getVoices() as VoiceLike[];
+    const voice = selectVoice(voices, lang);
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1;
+    u.lang = voice?.lang ?? SPEECH_LANG_MAP[lang];
+    if (voice) {
+      u.voice = voice as SpeechSynthesisVoice;
+    }
+    u.rate = settings.speechRate;
     window.speechSynthesis.speak(u);
   } catch {
     /* TTS unavailable */
@@ -126,6 +146,8 @@ export interface DeliverOptions {
   /** Bypass the user's voice preference for this one alert. */
   forceVoice?: boolean;
   prefs?: AlertPrefs;
+  /** Spoken language; defaults to the centralized primaryLanguage. */
+  language?: VoiceLanguage;
 }
 
 /** Fire an alert through every enabled channel. Never throws. */
@@ -145,7 +167,7 @@ export function deliver(opts: DeliverOptions): void {
     if (prefs.flash) flashScreen(kind);
     if (prefs.ring) ringBeeps(kind);
     if (prefs.voice || opts.forceVoice) {
-      speakText(opts.speakText ? `${opts.title}. ${opts.speakText}` : opts.title);
+      speakText(opts.speakText ? `${opts.title}. ${opts.speakText}` : opts.title, opts.language);
     }
   } catch {
     /* alerts must never crash the feature that raised them */

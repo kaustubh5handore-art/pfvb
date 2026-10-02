@@ -2,25 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  SPEECH_LANG_MAP,
+  fallbackPrefixes,
+  scoreVoice,
+  selectVoice,
+  hasNativeVoiceFor,
+  type VoiceLike,
+  type VoiceLanguage,
+} from "@/lib/voiceSelect";
+
 export type DangerLevel = "critical" | "warning" | "normal" | "clear";
 
-const LANG_MAP: Record<string, string> = {
-  hindi: "hi-IN",
-  marathi: "mr-IN",
-  tamil: "ta-IN",
-  english: "en-IN",
-};
-
-// Voice search order per app language. Marathi/Tamil voices are missing on
-// many platforms; Hindi (same Devanagari script) is a decent intermediate,
-// and the caller falls back to the romanised cue + Indian English voice
-// when nothing matches.
-const VOICE_FALLBACKS: Record<string, string[]> = {
-  hindi: ["hi-IN", "hi"],
-  marathi: ["mr-IN", "mr", "hi-IN", "hi"],
-  tamil: ["ta-IN", "ta"],
-  english: ["en-IN", "en-IN", "en-GB", "en"],
-};
+const LANG_MAP: Record<string, string> = SPEECH_LANG_MAP;
 
 const PRIORITY_RANK: Record<DangerLevel, number> = {
   critical: 0,
@@ -40,23 +34,8 @@ interface QueuedUtterance {
   dangerLevel: DangerLevel;
 }
 
-function scoreVoice(voice: SpeechSynthesisVoice, prefixes: string[]): number {
-  const lang = voice.lang.replace("_", "-").toLowerCase();
-  for (let i = 0; i < prefixes.length; i++) {
-    const p = prefixes[i].toLowerCase();
-    if (lang === p) return 100 - i;
-    if (lang.startsWith(p + "-") || lang.startsWith(p + "_")) return 80 - i;
-  }
-  return -1;
-}
-
-function preferLocal(voice: SpeechSynthesisVoice): number {
-  // Prefer Google/Microsoft network voices — they pronounce Indic languages best.
-  const name = voice.name.toLowerCase();
-  if (name.includes("google")) return 10;
-  if (name.includes("microsoft")) return 6;
-  return 0;
-}
+// Voice scoring/selection lives in lib/voiceSelect.ts — the single shared
+// implementation used by this hook AND the deliver() announcer.
 
 /**
  * Speech synthesis with a danger-priority queue and real voice matching.
@@ -113,28 +92,12 @@ export function useVoiceOutput(
   }, []);
 
   const pickVoice = useCallback((targetLang: string): SpeechSynthesisVoice | null => {
-    const prefixes = VOICE_FALLBACKS[targetLang] ?? ["en-IN", "en"];
-    let best: SpeechSynthesisVoice | null = null;
-    let bestScore = -1;
-    for (const voice of voicesRef.current) {
-      const s = scoreVoice(voice, prefixes);
-      if (s > 0) {
-        const total = s + preferLocal(voice) * 0.01;
-        if (total > bestScore) {
-          bestScore = total;
-          best = voice;
-        }
-      }
-    }
-    return best;
+    return selectVoice(voicesRef.current as VoiceLike[], targetLang as VoiceLanguage) as SpeechSynthesisVoice | null;
   }, []);
 
   const hasNativeVoice = useCallback(
     (targetLang: string): boolean => {
-      const prefixes = VOICE_FALLBACKS[targetLang] ?? ["en"];
-      // The first two entries are the true native codes; anything after is a
-      // same-script approximation that still counts as native pronunciation.
-      return voicesRef.current.some((v) => scoreVoice(v, prefixes) > 0);
+      return hasNativeVoiceFor(voicesRef.current as VoiceLike[], targetLang as VoiceLanguage);
     },
     []
   );
@@ -157,7 +120,7 @@ export function useVoiceOutput(
   const buildUtterance = useCallback(
     (alert: QueuedAlert): SpeechSynthesisUtterance => {
       const target = LANG_MAP[langRef.current] ?? "hi-IN";
-      const prefixes = VOICE_FALLBACKS[langRef.current] ?? ["en"];
+      const prefixes = fallbackPrefixes(langRef.current as VoiceLanguage);
 
       // Explicit user choice (Settings → Voice) wins over auto-matching.
       const chosen =
