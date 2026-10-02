@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -97,6 +97,8 @@ export default function JourneyPage() {
 
   const watchIdRef = useRef<number | null>(null);
   const routeRef = useRef<JourneyRoute | null>(null);
+  const remainingRef = useRef<number | null>(null);
+  const activeStepRef = useRef<number>(0);
   const destRef = useRef<{ lat: number; lon: number; label: string } | null>(null);
   const lastSpokenStepRef = useRef<number>(-1);
   const lastAnnounceRef = useRef(0);
@@ -174,6 +176,7 @@ export default function JourneyPage() {
   const resolveRoute = useCallback(
     async (dest: GeocodeCandidate) => {
       destRef.current = dest;
+      remainingRef.current = null;
       setError(null);
       setBusy(true);
       try {
@@ -294,6 +297,8 @@ export default function JourneyPage() {
             }
           }
           const remaining = distanceMeters(me, dest) || remainingDistance(rNow, nearest);
+          remainingRef.current = remaining;
+          activeStepRef.current = nearest;
           setRemaining(remaining);
 
           if (distToDest <= 25 && phase.current.state !== "arrived") {
@@ -331,10 +336,11 @@ export default function JourneyPage() {
   );
 
   const beginWalking = useCallback(() => {
-    if (!route) return;
+    const r = routeRef.current;
+    if (!r) return;
     vibrate("confirm");
     announce(t.guidanceStarted, "info");
-    startTracking(route);
+    startTracking(r);
     // Hands-free voice control: grab the microphone INSIDE this user tap so
     // Chrome grants it (a loop starting later without a gesture is silently
     // blocked). The stream is stopped immediately — SpeechRecognition does
@@ -346,13 +352,14 @@ export default function JourneyPage() {
         setMicState("granted");
       })
       .catch(() => setMicState("denied"));
-  }, [route, startTracking, announce, t]);
+  }, [startTracking, announce, t]);
 
   const cancel = useCallback(() => {
     stopTracking();
     phase.current = { state: "setup" };
     setPhaseLabel("setup");
     setRoute(null);
+    remainingRef.current = null;
     setRemaining(null);
     announce(t.guidanceStopped, "info");
   }, [announce, t]);
@@ -360,98 +367,114 @@ export default function JourneyPage() {
   // ---------------------------------------------------------------------
   // Phase B — ACTIVE TASK: register deterministic journey handlers so Dora
   // (chat surface) AND the hands-free voice loop below can continue THIS
-  // journey instead of re-opening it. Handlers are closures over this
-  // page's own state — Dora never duplicates journey logic. Descriptions
-  // and behavior are phase-aware; nothing fakes success.
+  // journey instead of re-opening it. Handlers are MEMOIZED and read refs —
+  // they stay IDENTICAL across GPS re-renders, so the recognition loop is
+  // never stopped/restarted mid-sentence (that churn was eating commands on
+  // device). Closures read this page's own state — Dora never duplicates
+  // journey logic. Descriptions/behavior are phase-aware via phase.current.
   // ---------------------------------------------------------------------
-  const currentStep = route?.steps[Math.min(activeStep, route.steps.length - 1)];
-  const nextStep = route?.steps[activeStep + 1];
+  const journeyHandlers: ActiveTaskHandler[] = useMemo(() => {
+    const walking = () => phase.current.state === "walking";
+    const summary = () => phase.current.state === "summary";
+    const r = () => routeRef.current;
+    const rem = () => remainingRef.current;
+    const stepIx = () => activeStepRef.current;
+    const stepAt = (i: number) => r()?.steps[Math.min(i, (r()?.steps.length ?? 1) - 1)];
+    const withRemaining = () => t.thenMetres(rem() ?? r()?.distance ?? 0);
 
-  const journeyHandlers: ActiveTaskHandler[] = [
-    {
-      id: "confirm",
-      keywords: JOURNEY_HANDLER_KEYWORDS.confirm,
-      description: phaseLabel === "summary" ? t.guidanceStarted : t.taskNothingToConfirm,
-      run: () => {
-        if (phaseLabel === "summary") beginWalking();
-        else announce(t.taskNothingToConfirm, "info");
+    return [
+      {
+        id: "confirm",
+        keywords: JOURNEY_HANDLER_KEYWORDS.confirm,
+        description: summary() ? t.guidanceStarted : t.taskNothingToConfirm,
+        run: () => {
+          if (summary()) beginWalking();
+          else announce(t.taskNothingToConfirm, "info");
+        },
       },
-    },
-    {
-      id: "whereAmI",
-      keywords: JOURNEY_HANDLER_KEYWORDS.whereAmI,
-      description: currentStep ? `${currentStep.instruction} ${t.thenMetres(remaining ?? route?.distance ?? 0)}` : t.taskPlanFirst,
-      run: () => {
-        if (phaseLabel === "walking" && currentStep) {
-          announce(`${currentStep.instruction} ${t.thenMetres(remaining ?? route?.distance ?? 0)}`, "info");
-        } else if (phaseLabel === "summary") {
-          announce(t.thenMetres(route?.distance ?? 0), "info");
-        } else {
-          announce(t.taskPlanFirst, "info");
-        }
+      {
+        id: "whereAmI",
+        keywords: JOURNEY_HANDLER_KEYWORDS.whereAmI,
+        description: walking() && stepAt(stepIx()) ? `${stepAt(stepIx())!.instruction} ${withRemaining()}` : t.taskPlanFirst,
+        run: () => {
+          if (walking() && stepAt(stepIx())) {
+            announce(`${stepAt(stepIx())!.instruction} ${withRemaining()}`, "info");
+          } else if (summary()) {
+            announce(withRemaining(), "info");
+          } else {
+            announce(t.taskPlanFirst, "info");
+          }
+        },
       },
-    },
-    {
-      id: "howFar",
-      keywords: JOURNEY_HANDLER_KEYWORDS.howFar,
-      description: t.thenMetres(remaining ?? route?.distance ?? 0),
-      run: () => {
-        if (route) announce(t.thenMetres(remaining ?? route.distance), "info");
-        else announce(t.taskPlanFirst, "info");
+      {
+        id: "howFar",
+        keywords: JOURNEY_HANDLER_KEYWORDS.howFar,
+        description: r() ? withRemaining() : t.taskPlanFirst,
+        run: () => {
+          if (r()) announce(withRemaining(), "info");
+          else announce(t.taskPlanFirst, "info");
+        },
       },
-    },
-    {
-      id: "repeatStep",
-      keywords: JOURNEY_HANDLER_KEYWORDS.repeatStep,
-      description: currentStep?.instruction ?? t.taskNotGuiding,
-      run: () => {
-        if (phaseLabel === "walking" && currentStep) announce(currentStep.instruction, "info");
-        else announce(t.taskNotGuiding, "warning");
+      {
+        id: "repeatStep",
+        keywords: JOURNEY_HANDLER_KEYWORDS.repeatStep,
+        description: walking() && stepAt(stepIx()) ? stepAt(stepIx())!.instruction : t.taskNotGuiding,
+        run: () => {
+          if (walking() && stepAt(stepIx())) announce(stepAt(stepIx())!.instruction, "info");
+          else announce(t.taskNotGuiding, "warning");
+        },
       },
-    },
-    {
-      id: "nextInstruction",
-      keywords: JOURNEY_HANDLER_KEYWORDS.nextInstruction,
-      description: nextStep?.instruction ?? (route ? t.arrivedSpoken : t.taskNotGuiding),
-      run: () => {
-        if (phaseLabel === "walking" && nextStep) announce(nextStep.instruction, "info");
-        else if (phaseLabel === "walking") announce(t.arrivedSpoken, "info");
-        else announce(t.taskNotGuiding, "warning");
+      {
+        id: "nextInstruction",
+        keywords: JOURNEY_HANDLER_KEYWORDS.nextInstruction,
+        description: walking() ? stepAt(stepIx() + 1)?.instruction ?? t.arrivedSpoken : t.taskNotGuiding,
+        run: () => {
+          if (!walking()) {
+            announce(t.taskNotGuiding, "warning");
+            return;
+          }
+          const nxt = stepAt(stepIx() + 1);
+          if (nxt) announce(nxt.instruction, "info");
+          else announce(t.arrivedSpoken, "info");
+        },
       },
-    },
-    {
-      id: "stopNavigation",
-      keywords: JOURNEY_HANDLER_KEYWORDS.stopNavigation,
-      description: phaseLabel === "walking" || phaseLabel === "summary" ? t.guidanceStopped : t.taskNotGuiding,
-      run: () => {
-        if (phaseLabel === "walking" || phaseLabel === "summary") cancel();
-        else announce(t.taskNotGuiding, "warning");
+      {
+        id: "stopNavigation",
+        keywords: JOURNEY_HANDLER_KEYWORDS.stopNavigation,
+        description: walking() || summary() ? t.guidanceStopped : t.taskNotGuiding,
+        run: () => {
+          if (walking() || summary()) cancel();
+          else announce(t.taskNotGuiding, "warning");
+        },
       },
-    },
-    {
-      id: "changeDestination",
-      keywords: JOURNEY_HANDLER_KEYWORDS.changeDestination,
-      description: t.destinationLabel,
-      run: () => {
-        cancel();
-        setDestQuery("");
-        setCandidates(null);
-        announce(t.destinationLabel, "info");
+      {
+        id: "changeDestination",
+        keywords: JOURNEY_HANDLER_KEYWORDS.changeDestination,
+        description: t.destinationLabel,
+        run: () => {
+          cancel();
+          setDestQuery("");
+          setCandidates(null);
+          announce(t.destinationLabel, "info");
+        },
       },
-    },
-    {
-      id: "goBack",
-      keywords: JOURNEY_HANDLER_KEYWORDS.goBack,
-      description: t.cancel,
-      run: () => router.back(),
-    },
-    {
-      id: "help",
-      keywords: JOURNEY_HANDLER_KEYWORDS.help,
-      description: t.taskHelp,
-      run: () => announce(t.taskHelp, "info"),
-    },
-  ];
+      {
+        id: "goBack",
+        keywords: JOURNEY_HANDLER_KEYWORDS.goBack,
+        description: t.cancel,
+        run: () => router.back(),
+      },
+      {
+        id: "help",
+        keywords: JOURNEY_HANDLER_KEYWORDS.help,
+        description: t.taskHelp,
+        run: () => announce(t.taskHelp, "info"),
+      },
+    ];
+    // beginWalking/cancel/announce are stable (ref-based); t/router change
+    // only when the language or router identity changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t, language]);
 
   // Register the active task for as long as this page exists; unmount
   // clears it (same lifecycle as the GPS cleanup above).
@@ -463,17 +486,21 @@ export default function JourneyPage() {
       handlers: journeyHandlers,
     });
     return () => clearActiveTask();
-  });
+  }, [journeyHandlers]);
 
   // Hands-free voice loop while guiding — the SAME hook and wake-word
   // pattern as Navigate ("Pathfinder, how far"), suspended automatically
   // while PFVB is speaking so the mic never hears its own cues. Armed only
   // in the walking phase; in setup the destination mic stays the listener.
-  const journeyVoiceCommands = journeyHandlers.map((h) => ({
-    keywords: h.keywords,
-    action: h.run,
-    description: h.description,
-  }));
+  const journeyVoiceCommands = useMemo(
+    () =>
+      journeyHandlers.map((h) => ({
+        keywords: h.keywords,
+        action: h.run,
+        description: h.description,
+      })),
+    [journeyHandlers]
+  );
   const { listening: voiceLoopListening, lastHeard: voiceLoopHeard } = useVoiceCommands({
     enabled: phaseLabel === "walking",
     language: recognitionLocale(language),
