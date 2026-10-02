@@ -62,6 +62,11 @@ export interface DoraAction {
   type: DoraActionType;
   /** For open_feature / open_sos / navigate_to etc.: the destination route. */
   route?: string;
+  /** For open_feature("/journey") only: a destination HINT extracted
+   *  deterministically from the utterance (Step 14). The Journey page uses
+   *  it to pre-fill its destination field — its own candidate/confirmation
+   *  flow still runs, and it never invents a place when the hint is empty. */
+  destinationHint?: string;
   /** For change_setting. */
   settingKey?: DoraSettingKey;
   settingValue?: boolean | string | number;
@@ -119,7 +124,15 @@ export function runDoraAction(action: DoraAction, ctx: DoraActionContext): void 
     case "open_sos":
     case "open_assist":
     case "open_settings":
-      if (action.route) ctx.push(action.route);
+      if (action.route) {
+        // A destination hint is passed to the feature as a query parameter —
+        // the feature's own flow owns validation/confirmation of it.
+        ctx.push(
+          action.destinationHint
+            ? `${action.route}?dest=${encodeURIComponent(action.destinationHint)}`
+            : action.route
+        );
+      }
       break;
     case "read_page_aloud":
       ctx.readPageAloud();
@@ -160,9 +173,10 @@ export function runDoraAction(action: DoraAction, ctx: DoraActionContext): void 
 
 /** Convenience builders used by the intent matcher and the chat UI. */
 export const doraActions = {
-  openFeature: (route: string): DoraAction => ({
+  openFeature: (route: string, destinationHint?: string): DoraAction => ({
     type: "open_feature",
     route,
+    ...(destinationHint ? { destinationHint } : {}),
     risk: "low",
   }),
   navigateTo: (): DoraAction => ({ type: "navigate_to", route: "/navigate", risk: "low" }),

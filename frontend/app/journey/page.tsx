@@ -84,6 +84,18 @@ export default function JourneyPage() {
 
   useEffect(() => () => stopTracking(), []);
 
+  // Part G: a destination HINT extracted by Dora (deterministic) arrives as
+  // ?dest= — it pre-fills the field only. The candidate/confirmation flow
+  // below still runs, and nothing is invented when the hint is absent.
+  useEffect(() => {
+    try {
+      const dest = new URLSearchParams(window.location.search).get("dest");
+      if (dest) setDestQuery(dest);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   function stopTracking() {
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);

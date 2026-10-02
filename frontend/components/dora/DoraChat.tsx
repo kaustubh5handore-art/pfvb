@@ -77,6 +77,11 @@ export default function DoraChat() {
   const [micSupported, setMicSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  // Part A diagnostic: the EXACT raw transcript the recognizer returned.
+  // Debug-gated (dev builds or pfvb_debug_voice=1 in localStorage); rendered
+  // only, aria-hidden, never sent anywhere, never persisted, never logged.
+  const [debugVoice, setDebugVoice] = useState(false);
+  const [lastHeard, setLastHeard] = useState("");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const transcriptRef = useRef<string>("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -87,6 +92,14 @@ export default function DoraChat() {
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     setMicSupported(Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition));
+    try {
+      setDebugVoice(
+        process.env.NODE_ENV !== "production" ||
+          window.localStorage.getItem("pfvb_debug_voice") === "1"
+      );
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   // Keep the newest message visible.
@@ -113,7 +126,10 @@ export default function DoraChat() {
     recognition.interimResults = false;
     recognition.continuous = false;
     recognition.onresult = (event) => {
-      transcriptRef.current = event.results[event.results.length - 1][0].transcript;
+      const heard = event.results[event.results.length - 1][0].transcript;
+      transcriptRef.current = heard;
+      // Diagnostic capture — render-only, see debugVoice note above.
+      setLastHeard(heard);
     };
     recognition.onerror = () => {
       // Resilience (V2 Phase 5): recognition failures surface with a next
@@ -235,6 +251,16 @@ export default function DoraChat() {
           <span className="dora-mic-error" role="alert">
             {micError}
           </span>
+        )}
+        {debugVoice && (
+          <div
+            className="dora-debug"
+            aria-hidden="true"
+            style={{ width: "100%", fontSize: "0.75em", opacity: 0.7 }}
+          >
+            Diagnostic (debug) · recognizer: {recognitionLocale(settings.primaryLanguage)} ·
+            raw transcript: "{lastHeard || "—"}"
+          </div>
         )}
         <input
           className="dora-input"

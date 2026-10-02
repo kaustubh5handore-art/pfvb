@@ -317,9 +317,12 @@ describe("fallbacks", () => {
 
 describe("existing behavior untouched (canaries)", () => {
   it("13. existing Dora intents still resolve exactly as before", () => {
+    // "take me to <place>" is destination navigation (Step 14): journey,
+    // with the place extracted as a hint — not the camera walk.
     expect(matchIntent("take me to the station")).toMatchObject({
-      type: "navigate_to",
-      route: "/navigate",
+      type: "open_feature",
+      route: "/journey",
+      destinationHint: "station",
     });
     expect(matchIntent("I want to file a complaint")).toMatchObject({
       type: "start_grievance",

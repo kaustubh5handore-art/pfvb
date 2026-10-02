@@ -1,6 +1,7 @@
 "use client";
 
 import { DoraAction, doraActions, DORA_LANGUAGES, DoraSettingKey } from "./actions";
+import { detectDestinationNavigation } from "./navigationGoal";
 
 /**
  * Deterministic intent matching for Dora — keyword tables first, then a
@@ -270,6 +271,22 @@ export function matchIntent(rawText: string): DoraAction | null {
       }
     }
   }
+
+  // 2b. Destination-navigation goal refinement (Step 14, deterministic).
+  // A clear "get to <place>" / "<place> का रास्ता दाखव" goal upgrades the
+  // camera walk to the Journey flow and rescues destination phrases that
+  // the question gate would otherwise drop to Ask ("कॉलेजला कसे जायचे?",
+  // "how do I get to college?"). It deliberately does NOT override safety
+  // or workflow intents (SOS, grievance, settings, help): those always win.
+  const bestType = best ? best.rule.build().type : null;
+  const goal =
+    !best || bestType === "navigate_to" || bestType === "open_feature"
+      ? detectDestinationNavigation(text)
+      : null;
+  if (goal) {
+    return doraActions.openFeature("/journey", goal.destination || undefined);
+  }
+
   if (best) {
     const action = best.rule.build();
     if (!questionShaped || QUESTION_SAFE_TYPES.has(action.type)) {
