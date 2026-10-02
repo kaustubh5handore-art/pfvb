@@ -16,6 +16,7 @@ import { LANG_TO_LOCALE } from "@/lib/languageLocale";
 import { DangerLevel, useVoiceOutput } from "@/hooks/useVoiceOutput";
 import { analyzeFrame, getSessionId } from "@/lib/api";
 import { triggerAlertFeedback } from "@/lib/feedback";
+import { isRepeatedCue } from "@/lib/dora/confidence";
 import { useSettings } from "@/lib/settings";
 
 interface LatestAlert {
@@ -109,6 +110,7 @@ export default function NavigatePage() {
   const lastCueRef = useRef<{ text: string; level: DangerLevel; roman?: string } | null>(
     null
   );
+  const lastCueAtRef = useRef<number>(0);
   const [language, setLanguage] = useState<Language>("hindi");
   const [cameraLive, setCameraLive] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -176,10 +178,27 @@ export default function NavigatePage() {
       sceneLanguage?: Language,
       roman?: string
     ) => {
+      // P1 repeated-cue suppression: the SAME non-critical cue within 6s is
+      // shown visually but not re-spoken/vibrated — critical cues are NEVER
+      // suppressed, and demo mode is untouched.
+      const now = Date.now();
+      const repeated =
+        !demoModeRef.current &&
+        isRepeatedCue(
+          lastCueRef.current
+            ? { text: lastCueRef.current.text, level: lastCueRef.current.level, at: lastCueAtRef.current }
+            : null,
+          description,
+          dangerLevel,
+          now
+        );
       lastCueRef.current = { text: description, level: dangerLevel, roman };
-      triggerAlertFeedback(dangerLevel, settings.alertFeedback);
-      if (dangerLevel === "critical") {
-        setFlash((n) => n + 1);
+      lastCueAtRef.current = now;
+      if (!repeated) {
+        triggerAlertFeedback(dangerLevel, settings.alertFeedback);
+        if (dangerLevel === "critical") {
+          setFlash((n) => n + 1);
+        }
       }
       setCuesSpoken((n) => n + 1);
       setAlert((prev) => ({
@@ -193,6 +212,8 @@ export default function NavigatePage() {
 
       // Voice strategy: cloud native-speaker audio first (correct
       // pronunciation for hi/mr/ta), browser speechSynthesis as fallback.
+      // Repeated non-critical cues update the banner silently.
+      if (repeated) return;
       const speakLanguage = sceneLanguage ?? language;
       void playCloudVoice(description, {
         interrupt: dangerLevel === "critical",
