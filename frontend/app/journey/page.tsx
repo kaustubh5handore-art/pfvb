@@ -3,14 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
+import LanguagePicker from "@/components/LanguagePicker";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
+import { recognitionLocale } from "@/lib/dora/i18n";
+import { useSettings } from "@/lib/settings";
 import {
-  geocodeDestination,
+  geocodeCandidates,
   fetchRoute,
   distanceMeters,
   remainingDistance,
+  journeyStrings,
+  journeyErrorMessage,
+  parseSpokenIndex,
   JourneyRoute,
   JourneyStep,
+  GeocodeCandidate,
+  JourneyLanguage,
 } from "@/lib/journey";
 import { deliver } from "@/lib/deliver";
 import { vibrate } from "@/lib/haptics";
@@ -19,11 +27,17 @@ import { vibrate } from "@/lib/haptics";
  * /journey — Guided Journey: PFVB guides the user from their current
  * location to a chosen destination until arrival.
  *
- * Flow: destination (voice/type) → geocode (Nominatim) → route with real
- * distances and maneuvers (OSRM/OpenStreetMap) → route summary spoken →
- * GPS tracking begins → each turn is announced (voice + vibration + flash
- * per the user's /modes preferences) with distance remaining → arrival is
- * celebrated and tracking stops.
+ * Flow (Phase A): destination (voice/type) → geocode candidates (Nominatim,
+ * limit=5) → ambiguous results are resolved BY THE USER (visible numbered
+ * list + spoken numbered choices, tap or "number two"/"दोन"/"இரண்டு") →
+ * location is requested ONLY after the destination is resolved → route with
+ * real distances and maneuvers (OSRM/OpenStreetMap) → summary spoken → GPS
+ * tracking begins → each turn announced (voice + vibration per /modes
+ * preferences) with distance remaining → arrival announced, tracking stops.
+ *
+ * Language (Phase A): the page follows the CENTRALIZED primaryLanguage
+ * (pathfinder_settings via useSettings) — no page-local two-language store.
+ * Changing the picker updates the same store the whole app reads.
  *
  * Progress logic: each GPS update finds the nearest upcoming maneuver point
  * and speaks only when the active step changes (or on arrival) — no nagging
@@ -37,7 +51,12 @@ interface Phase {
 }
 
 export default function JourneyPage() {
-  const [language, setLanguage] = useState<"hindi" | "english">("english");
+  // Phase A P0-1: language follows the centralized settings store — the
+  // SAME pathfinder_settings every PFVB surface reads. No second store.
+  const [settings, update] = useSettings();
+  const language: JourneyLanguage = settings.primaryLanguage;
+  const t = journeyStrings[language];
+
   const [destQuery, setDestQuery] = useState("");
   const [mode, setMode] = useState<Mode>("walking");
   const phase = useRef<Phase>({ state: "setup" });
@@ -50,20 +69,18 @@ export default function JourneyPage() {
   const [activeStep, setActiveStep] = useState<number>(0);
   const [fixCount, setFixCount] = useState(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  // P0-2: destination disambiguation candidates (null = not in candidate phase).
+  const [candidates, setCandidates] = useState<GeocodeCandidate[] | null>(null);
 
   const watchIdRef = useRef<number | null>(null);
-  const lastSpokenStepRef = useRef<number>(-1);
   const routeRef = useRef<JourneyRoute | null>(null);
   const destRef = useRef<{ lat: number; lon: number; label: string } | null>(null);
+  const lastSpokenStepRef = useRef<number>(-1);
   const lastAnnounceRef = useRef(0);
 
   const { transcript, listening, supported, start, stop } = useSpeechInput(
-    language === "hindi" ? "hi-IN" : "en-IN"
+    recognitionLocale(language)
   );
-
-  useEffect(() => {
-    if (transcript) setDestQuery(transcript);
-  }, [transcript]);
 
   useEffect(() => () => stopTracking(), []);
 
@@ -74,19 +91,148 @@ export default function JourneyPage() {
     }
   }
 
-  const announce = useCallback((text: string, kind: "info" | "warning" | "critical") => {
-    deliver({ title: text, speakText: text, kind, forceVoice: true });
-  }, []);
+  const announce = useCallback(
+    (text: string, kind: "info" | "warning" | "critical") => {
+      // deliver() now speaks with the shared voice selector: correct
+      // utterance.lang, matching installed voice, and the user's speechRate.
+      deliver({ title: text, speakText: text, kind, forceVoice: true, language });
+    },
+    [language]
+  );
+
+  // Voice input is dual-purpose: during the candidate phase a spoken number
+  // selects a candidate; otherwise it fills the destination query. An
+  // invalid number never silently picks a destination — it re-asks.
+  useEffect(() => {
+    if (!transcript) return;
+    if (candidates) {
+      const index = parseSpokenIndex(transcript, candidates.length);
+      if (index === null) {
+        setError(t.pickAgain(candidates.length));
+        announce(t.pickAgain(candidates.length), "warning");
+      } else {
+        void selectCandidate(index);
+      }
+      return;
+    }
+    setDestQuery(transcript);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcript]);
+
+  const getCurrentLocation = useCallback(
+    (): Promise<{ lat: number; lon: number }> =>
+      new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error(t.gpsUnavailable));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+          () => reject(new Error(t.gpsPermission)),
+          { enableHighAccuracy: true, timeout: 12000 }
+        );
+      }),
+    [t]
+  );
+
+  /** Location → routing → spoken summary for an already-resolved destination. */
+  const resolveRoute = useCallback(
+    async (dest: GeocodeCandidate) => {
+      destRef.current = dest;
+      setError(null);
+      setBusy(true);
+      try {
+        announce(t.gettingLocation, "info");
+        const me = await getCurrentLocation();
+
+        announce(t.planningRoute, "info");
+        const r = await fetchRoute(mode, me, dest, language);
+        routeRef.current = r;
+        setRoute(r);
+        phase.current = { state: "summary" };
+        setPhaseLabel("summary");
+
+        const km = (r.distance / 1000).toFixed(1);
+        const mins = Math.max(1, Math.round(r.duration / 60));
+        // Confirmation of the chosen destination happens right here — the
+        // summary names it before guidance can start.
+        const summary = t.summary(dest.label, km, mins, r.steps[0].instruction);
+        vibrate("confirm");
+        announce(summary, "info");
+      } catch (err) {
+        setError(journeyErrorMessage(err, language));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [mode, language, t, announce, getCurrentLocation]
+  );
+
+  /** P0-2: user picked a candidate (tap or spoken number) — confirm + route. */
+  const selectCandidate = useCallback(
+    (index: number) => {
+      const list = candidates;
+      if (!list || index < 0 || index >= list.length) return;
+      const chosen = list[index];
+      setCandidates(null);
+      vibrate("confirm");
+      announce(t.selectedCandidate(index + 1, chosen.label), "info");
+      void resolveRoute(chosen);
+    },
+    [candidates, t, announce, resolveRoute]
+  );
+
+  const cancelCandidates = useCallback(() => {
+    setCandidates(null);
+    announce(t.cancel, "info");
+  }, [t, announce]);
+
+  const plan = useCallback(async () => {
+    const q = destQuery.trim();
+    if (!q) return;
+    setBusy(true);
+    setError(null);
+    setRoute(null);
+    try {
+      // 1. Resolve the destination FIRST — location is requested only when
+      //    a resolved destination actually needs it.
+      announce(t.findingDestination, "info");
+      const found = await geocodeCandidates(q);
+
+      // 2. Ambiguity is the user's decision, never a silent first result.
+      if (found.length > 1) {
+        setCandidates(found);
+        const spoken =
+          t.foundMultiple +
+          " " +
+          found
+            .slice(0, 5)
+            .map((c, i) => `${i + 1}. ${c.label}.`)
+            .join(" ") +
+          " " +
+          t.choosePrompt(found.length);
+        announce(spoken, "info");
+        return;
+      }
+
+      // 3. Single clear result → continue normally.
+      await resolveRoute(found[0]);
+    } catch (err) {
+      setError(journeyErrorMessage(err, language));
+    } finally {
+      setBusy(false);
+    }
+  }, [destQuery, language, t, announce, resolveRoute]);
 
   const startTracking = useCallback(
     (r: JourneyRoute) => {
       phase.current = { state: "walking" };
       setPhaseLabel("walking");
       lastSpokenStepRef.current = -1;
-      const hindi = language === "hindi";
 
       if (!navigator.geolocation) {
-        setGpsError(hindi ? "GPS उपलब्ध नहीं है।" : "GPS is not available on this device.");
+        setGpsError(t.gpsUnavailable);
+        announce(t.gpsUnavailable, "warning");
         return;
       }
       watchIdRef.current = navigator.geolocation.watchPosition(
@@ -113,21 +259,14 @@ export default function JourneyPage() {
             }
           }
           const remaining = distanceMeters(me, dest) || remainingDistance(rNow, nearest);
-          setRemaining(Math.round(remaining));
-          setActiveStep(nearest);
+          setRemaining(remaining);
 
-          // Arrival: within 25 m of the destination.
           if (distToDest <= 25 && phase.current.state !== "arrived") {
             phase.current = { state: "arrived" };
             setPhaseLabel("arrived");
             stopTracking();
             vibrate("confirm");
-            announce(
-              hindi
-                ? "मंज़िल पहुंच गए! बहुत बढ़िया।"
-                : "You have reached your destination. Well done!",
-              "info"
-            );
+            announce(t.arrivedSpoken, "info");
             return;
           }
 
@@ -142,92 +281,26 @@ export default function JourneyPage() {
             const step = rNow.steps[nearest];
             vibrate(step.maneuver === "arrive" ? "confirm" : "menuTick");
             announce(
-              `${step.instruction} ${
-                hindi
-                  ? `फिर ${Math.round(remaining / 10) * 10} मीटर बाकी।`
-                  : `Then ${Math.round(remaining / 10) * 10} metres to go.`
-              }`,
+              `${step.instruction} ${t.thenMetres(remaining)}`,
               step.maneuver === "arrive" ? "info" : "warning"
             );
           }
         },
         () => {
-          setGpsError(
-            hindi
-              ? "GPS सिग्नल नहीं मिल रहा। बाहर या खुली जगह में आज़माएं।"
-              : "No GPS fix yet — try outdoors or near a window."
-          );
+          setGpsError(t.gpsNoFix);
         },
         { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
       );
     },
-    [announce, language]
+    [announce, t]
   );
-
-  const plan = useCallback(async () => {
-    const q = destQuery.trim();
-    if (!q) return;
-    setBusy(true);
-    setError(null);
-    setRoute(null);
-    const hindi = language === "hindi";
-    try {
-      // 1. My location
-      announce(
-        hindi ? "आपकी लोकेशन ले रहा हूँ…" : "Getting your location…",
-        "info"
-      );
-      const me = await new Promise<{ lat: number; lon: number }>((resolve, reject) => {
-        if (!navigator.geolocation) {
-          reject(new Error(hindi ? "GPS नहीं है।" : "GPS not available."));
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
-          () => reject(new Error(hindi ? "लोकेशन की अनुमति दें।" : "Allow location permission.")),
-          { enableHighAccuracy: true, timeout: 12000 }
-        );
-      });
-
-      // 2. Geocode destination
-      announce(hindi ? "मंज़िल खोज रहा हूँ…" : "Finding your destination…", "info");
-      const dest = await geocodeDestination(q);
-      destRef.current = dest;
-
-      // 3. Route
-      announce(hindi ? "रास्ता तैयार कर रहा हूँ…" : "Planning the route…", "info");
-      const r = await fetchRoute(mode, me, dest, hindi);
-      routeRef.current = r;
-      setRoute(r);
-      phase.current = { state: "summary" };
-      setPhaseLabel("summary");
-
-      // 4. Summary + first instruction spoken
-      const km = (r.distance / 1000).toFixed(1);
-      const mins = Math.max(1, Math.round(r.duration / 60));
-      const summary = hindi
-        ? `${dest.label} तक रास्ता: ${km} किलोमीटर, लगभग ${mins} मिनट। पहला कदम: ${r.steps[0].instruction}`
-        : `Route to ${dest.label}: ${km} kilometres, about ${mins} minutes. First: ${r.steps[0].instruction}`;
-      vibrate("confirm");
-      announce(summary, "info");
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }, [destQuery, mode, language, announce]);
 
   const beginWalking = useCallback(() => {
     if (!route) return;
     vibrate("confirm");
-    announce(
-      language === "hindi"
-        ? "मार्गदर्शन शुरू। मैं हर मोड़ पर बोलूंगा।"
-        : "Guided journey started. I will speak at every turn.",
-      "info"
-    );
+    announce(t.guidanceStarted, "info");
     startTracking(route);
-  }, [route, startTracking, announce, language]);
+  }, [route, startTracking, announce, t]);
 
   const cancel = useCallback(() => {
     stopTracking();
@@ -235,11 +308,8 @@ export default function JourneyPage() {
     setPhaseLabel("setup");
     setRoute(null);
     setRemaining(null);
-    announce(
-      language === "hindi" ? "मार्गदर्शन बंद कर दिया।" : "Guidance stopped.",
-      "info"
-    );
-  }, [announce, language]);
+    announce(t.guidanceStopped, "info");
+  }, [announce, t]);
 
   const fmtTotal = (m: number) =>
     m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
@@ -268,27 +338,17 @@ export default function JourneyPage() {
           for that.
         </p>
 
-        <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem" }}>
-          <button
-            type="button"
-            className={`segment ${language === "hindi" ? "segment-on" : ""}`}
-            onClick={() => setLanguage("hindi")}
-          >
-            हिन्दी
-          </button>
-          <button
-            type="button"
-            className={`segment ${language === "english" ? "segment-on" : ""}`}
-            onClick={() => setLanguage("english")}
-          >
-            English
-          </button>
-        </div>
+        {/* Phase A: the existing four-language picker bound to the centralized
+            settings store — picking here updates primaryLanguage app-wide. */}
+        <LanguagePicker
+          value={language}
+          onChange={(lang) => update({ primaryLanguage: lang })}
+        />
 
         {phaseLabel === "setup" && (
           <>
             <div className="setting-col">
-              <label htmlFor="jdest">Where should I guide you?</label>
+              <label htmlFor="jdest">{t.destinationLabel}</label>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <input
                   id="jdest"
@@ -296,7 +356,7 @@ export default function JourneyPage() {
                   style={{ flex: 1 }}
                   value={destQuery}
                   onChange={(e) => setDestQuery(e.target.value)}
-                  placeholder="e.g. Mangalore railway station"
+                  placeholder={t.destinationPlaceholder}
                   maxLength={120}
                 />
                 <button
@@ -310,6 +370,31 @@ export default function JourneyPage() {
                 </button>
               </div>
             </div>
+
+            {/* P0-2: numbered candidates — visible AND spoken; tap or say the
+                number. Nothing is auto-selected. */}
+            {candidates && (
+              <div className="setting-col" role="listbox" aria-label={t.foundMultiple}>
+                <p className="vb-hint" style={{ fontWeight: 700 }}>
+                  {t.foundMultiple}
+                </p>
+                {candidates.map((c, i) => (
+                  <button
+                    key={`${c.lat},${c.lon}`}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ width: "100%", textAlign: "left" }}
+                    onClick={() => selectCandidate(i)}
+                  >
+                    {i + 1}. {c.label}
+                    {c.type ? ` (${c.type})` : ""}
+                  </button>
+                ))}
+                <button type="button" className="btn-secondary" onClick={cancelCandidates}>
+                  ✕ {t.cancel}
+                </button>
+              </div>
+            )}
 
             <div className="setting-row" role="group" aria-label="Travel mode">
               <button
@@ -330,15 +415,17 @@ export default function JourneyPage() {
               </button>
             </div>
 
-            <button
-              type="button"
-              className="btn-primary"
-              style={{ width: "100%", minHeight: 64 }}
-              onClick={plan}
-              disabled={busy || !destQuery.trim()}
-            >
-              {busy ? "Planning…" : "🧭 Plan my journey"}
-            </button>
+            {!candidates && (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: "100%", minHeight: 64 }}
+                onClick={plan}
+                disabled={busy || !destQuery.trim()}
+              >
+                {busy ? t.planning : t.planButton}
+              </button>
+            )}
           </>
         )}
 
@@ -379,24 +466,22 @@ export default function JourneyPage() {
                 style={{ width: "100%", minHeight: 72, fontSize: "1.2rem" }}
                 onClick={beginWalking}
               >
-                ▶ Start guided journey
+                {t.startButton}
               </button>
             )}
 
             {phaseLabel === "arrived" ? (
               <div className="vb-answer-box" aria-live="assertive">
-                <strong>
-                  {language === "hindi" ? "मंज़िल पहुंच गए! 🎉" : "You have arrived! 🎉"}
-                </strong>
+                <strong>{t.arrivedTitle}</strong>
                 <div className="guide-step-actions">
                   <button type="button" className="btn-primary" onClick={cancel}>
-                    Plan another journey
+                    {t.planAnother}
                   </button>
                 </div>
               </div>
             ) : (
               <button type="button" className="btn-secondary" onClick={cancel} style={{ width: "100%" }}>
-                ✕ Stop guidance
+                {t.stopButton}
               </button>
             )}
 
