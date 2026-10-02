@@ -237,6 +237,47 @@ describe("P0-1: journey language unification", () => {
     expect((await fetchRoute("walking", from, to, "tamil")).steps[1].instruction).toContain("இடதுபுறம் திரும்புங்கள்");
   });
 
+  it("micro-hardening: route coordinates are validated before any OSRM request", async () => {
+    const { fetchRoute, JourneyError } = await import("@/lib/journey");
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => OSRM_FIXTURE }) as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const valid = { lat: 18.53, lon: 73.86 };
+    const from = { lat: 18.53, lon: 73.86 };
+
+    // Valid coordinates continue to routing (fetch called once).
+    await expect(fetchRoute("walking", from, valid, "english")).resolves.toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const invalid: Array<[string, { lat: number; lon: number }, { lat: number; lon: number }]> = [
+      ["NaN latitude", { lat: NaN, lon: 73.86 }, valid],
+      ["NaN longitude", { ...valid, lon: NaN }, valid],
+      ["infinite latitude", { lat: Infinity, lon: 73.86 }, valid],
+      ["infinite longitude", from, { lat: 18.5201, lon: Infinity }],
+      ["latitude > 90", { lat: 90.5, lon: 73.86 }, valid],
+      ["latitude < -90", { lat: -90.5, lon: 73.86 }, valid],
+      ["longitude > 180", from, { lat: 18.5201, lon: 180.5 }],
+      ["longitude < -180", from, { lat: 18.5201, lon: -180.5 }],
+      ["invalid destination point", valid, { lat: 91, lon: 0 }],
+    ];
+    for (const [label, a, b] of invalid) {
+      await expect(fetchRoute("walking", a, b, "english")).rejects.toMatchObject({
+        code: "ROUTE_COORDS",
+      });
+      // Rejected cases construct and send NO request at all.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+
+    // The error maps to the existing localized user-facing style.
+    const { journeyErrorMessage } = await import("@/lib/journey");
+    void JourneyError;
+    expect(journeyErrorMessage(new JourneyError("ROUTE_COORDS"), "english")).toContain(
+      "pick the destination again"
+    );
+    expect(journeyErrorMessage(new JourneyError("ROUTE_COORDS"), "marathi")).toContain(
+      "मंजिल पुन्हा निवडा"
+    );
+  });
+
   it("the journey page follows centralized primaryLanguage (marathi)", async () => {
     setStoredSettings({ primaryLanguage: "marathi" });
     await renderJourney();

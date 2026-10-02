@@ -68,6 +68,7 @@ export type JourneyErrorCode =
   | "ROUTE_STATUS"
   | "ROUTE_EMPTY"
   | "ROUTE_NOSTEPS"
+  | "ROUTE_COORDS"
   | "ROUTE_FAILED";
 
 export class JourneyError extends Error {
@@ -151,6 +152,8 @@ export const journeyStrings: Record<
       ROUTE_EMPTY: () => "No route found between these points.",
       ROUTE_NOSTEPS: () => "Route came back without steps. Try again.",
       ROUTE_FAILED: () => "Could not reach the routing service. Check your internet and try again.",
+      ROUTE_COORDS: () =>
+        "Those locations could not be used for routing. Please pick the destination again.",
     },
   },
   hindi: {
@@ -187,6 +190,7 @@ export const journeyStrings: Record<
       ROUTE_EMPTY: () => "इन दोनों जगहों के बीच रास्ता नहीं मिला।",
       ROUTE_NOSTEPS: () => "रास्ते में कदम नहीं मिले। फिर कोशिश करें।",
       ROUTE_FAILED: () => "रास्ता सेवा तक पहुँच नहीं पा रहे। इंटरनेट जाँचें और फिर कोशिश करें।",
+      ROUTE_COORDS: () => "इन जगहों का उपयोग रास्ते के लिए नहीं हो सका। कृपया मंज़िल फिर चुनें।",
     },
   },
   marathi: {
@@ -223,6 +227,7 @@ export const journeyStrings: Record<
       ROUTE_EMPTY: () => "या दोन ठिकाणांमध्ये रस्ता सापडला नाही.",
       ROUTE_NOSTEPS: () => "रस्त्यात पायऱ्या नाहीत. पुन्हा प्रयत्न करा.",
       ROUTE_FAILED: () => "रस्ता सेवेपर्यंत पोहोचत नाहीये. इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.",
+      ROUTE_COORDS: () => "या ठिकाणी रस्त्यासाठी वापरता येणार नाहीत. कृपया मंजिल पुन्हा निवडा.",
     },
   },
   tamil: {
@@ -259,6 +264,7 @@ export const journeyStrings: Record<
       ROUTE_EMPTY: () => "இந்த இரண்டு இடங்களுக்கும் இடையே வழி கிடைக்கவில்லை.",
       ROUTE_NOSTEPS: () => "வழியில் படிகள் இல்லை. மீண்டும் முயற்சிக்கவும்.",
       ROUTE_FAILED: () => "வழி சேவையை அணுக முடியவில்லை. இணையத்தைச் சரிபார்த்து முயற்சிக்கவும்.",
+      ROUTE_COORDS: () => "இந்த இடங்களை வழிக்குப் பயன்படுத்த முடியவில்லை. தயவுசெய்து இலக்கை மீண்டும் தேர்ந்தெடுக்கவும்.",
     },
   },
 };
@@ -450,6 +456,25 @@ export async function geocodeDestination(query: string): Promise<GeocodeResult> 
   return { lat: first.lat, lon: first.lon, label: first.label };
 }
 
+/**
+ * Runtime coordinate validation (micro-hardening): geocoded values come
+ * from a third-party JSON response via parseFloat and the user's GPS, and
+ * they are interpolated into the OSRM request URL. Both ends are validated
+ * as finite numbers within the geographic ranges BEFORE any request URL is
+ * constructed. Invalid input raises the existing typed error path — no
+ * request is sent, no fallback coordinates are invented.
+ */
+export function isValidCoordinate(point: GeoPoint): boolean {
+  return (
+    Number.isFinite(point.lat) &&
+    Number.isFinite(point.lon) &&
+    point.lat >= -90 &&
+    point.lat <= 90 &&
+    point.lon >= -180 &&
+    point.lon <= 180
+  );
+}
+
 /** Fetch a route; profile picks the right free OSRM server per travel mode. */
 export async function fetchRoute(
   mode: "walking" | "driving",
@@ -457,6 +482,9 @@ export async function fetchRoute(
   to: GeoPoint,
   lang: JourneyLanguage
 ): Promise<JourneyRoute> {
+  if (!isValidCoordinate(from) || !isValidCoordinate(to)) {
+    throw new JourneyError("ROUTE_COORDS");
+  }
   const server =
     mode === "walking"
       ? "https://routing.openstreetmap.de/routed-foot/route/v1/foot"
