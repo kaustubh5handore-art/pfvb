@@ -81,6 +81,21 @@ def get_allowed_origins() -> list[str]:
     return origins
 
 
+# Vercel Preview deployments of THIS project get a unique subdomain per
+# deployment (pfvb-<random>-sto-h.vercel.app, branch previews
+# pfvb-git-<branch-slug>-sto-h.vercel.app). The exact-origin list above
+# cannot cover them, so an ANCHORED regex admits only these two shapes:
+# https-only, this project's scope suffix only, no wildcard, full-string
+# match. Other Vercel projects, other domains, and lookalike hosts cannot
+# match. allow_credentials stays False (see main.py) — this list concerns
+# non-credentialed browser access only.
+PREVIEW_ORIGIN_REGEX = r"^https://pfvb-(?:git-[a-z0-9-]+|[a-z0-9]+)-sto-h\.vercel\.app$"
+
+
+def get_allowed_origin_regex() -> str:
+    return PREVIEW_ORIGIN_REGEX
+
+
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
