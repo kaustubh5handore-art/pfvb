@@ -16,6 +16,7 @@ from pydantic import BaseModel, field_validator
 from middleware.security import limiter, validate_image_upload
 from services import gemini_text
 from services.gemini_text import QuotaExceededError
+from google.genai import errors as genai_errors
 
 logger = logging.getLogger("pathfinder.identify")
 
@@ -75,6 +76,17 @@ def _parse_model_json(raw: str) -> dict:
     return {}
 
 
+def _unclear_spoken(language: str) -> str:
+    """Honest fallback spoken line when the note cannot be read (existing
+    convention: full sentence for English, short line otherwise)."""
+    return (
+        "Could not read the note clearly. Please hold it flat, all corners "
+        "visible, and try again."
+        if language == "english"
+        else "Could not read the note clearly. Please try again."
+    )
+
+
 @router.post("", response_model=IdentifyResponse)
 @limiter.limit("10/minute")
 async def identify(
@@ -106,6 +118,20 @@ async def identify(
         )
     except QuotaExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except genai_errors.ClientError as exc:
+        # Gemini refuses to PROCESS the image itself (e.g. 400 INVALID_ARGUMENT
+        # "Unable to process input image" for a genuinely unreadable/corrupt
+        # frame). That is a client-image problem, not a server failure: return
+        # the honest UNCLEAR/low contract so the existing frontend retake path
+        # runs — never a 500, never a guessed denomination.
+        logger.warning("identify: gemini rejected the image (%s): %s", exc.code, exc)
+        return IdentifyResponse(
+            kind=kind.strip().lower(),
+            denomination="UNCLEAR",
+            spoken=_unclear_spoken(language),
+            confidence="low",
+            language=language,
+        )
 
     data = _parse_model_json(raw)
     denomination = str(data.get("denomination", "UNCLEAR")).strip()[:40] or "UNCLEAR"
@@ -114,12 +140,7 @@ async def identify(
     if confidence not in {"high", "medium", "low"}:
         confidence = "low"
     if not spoken:
-        spoken = (
-            "Could not read the note clearly. Please hold it flat, all corners "
-            "visible, and try again."
-            if language == "english"
-            else "Could not read the note clearly. Please try again."
-        )
+        spoken = _unclear_spoken(language)
 
     logger.info(
         "identify response: kind=%s lang=%s denom=%r conf=%s",

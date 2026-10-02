@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from middleware.security import limiter, validate_image_upload
 from services import gemini_text, hallucination_shield
 from services.gemini_text import QuotaExceededError
+from google.genai import errors as genai_errors
 
 logger = logging.getLogger("pathfinder.document")
 
@@ -62,6 +63,20 @@ async def read_document(
         )
     except QuotaExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except genai_errors.ClientError as exc:
+        # Gemini refuses to PROCESS the image (400 INVALID_ARGUMENT for a
+        # genuinely unreadable/corrupt frame). Client-image problem, not a
+        # server failure: honest low-confidence recovery guidance — never a
+        # 500, never invented content.
+        logger.warning("document: gemini rejected the image (%s): %s", exc.code, exc)
+        return DocumentResponse(
+            guidance=(
+                "The photo could not be processed. Please retake it in better "
+                "light with the whole document in frame."
+            ),
+            risk_flag="low",
+            confidence="low",
+        )
     parsed = _parse_document_json(raw)
     guidance = str(parsed.get("guidance", "")).strip() or str(raw).strip()
     confidence = str(parsed.get("confidence", "medium")).strip().lower()
