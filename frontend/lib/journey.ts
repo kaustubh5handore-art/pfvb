@@ -118,6 +118,10 @@ export const journeyStrings: Record<
     taskPlanFirst: string;
     taskHelp: string;
     taskMicDenied: string;
+    rerouting: string;
+    rerouted: string;
+    rerouteFailed: string;
+    locationExplainer: string;
     selectedCandidate: (n: number, label: string) => string;
     cancel: string;
     errors: Record<JourneyErrorCode, (detail?: string, query?: string) => string>;
@@ -152,6 +156,10 @@ export const journeyStrings: Record<
     taskPlanFirst: "Plan a destination first — then I can guide you.",
     taskHelp: "You can say: where am I, how far, repeat, next, stop navigation — or change destination.",
     taskMicDenied: "Microphone is blocked — allow it in your browser settings to use voice control.",
+    rerouting: "You've gone off your route — finding a new one. Stay safe, stand still a moment.",
+    rerouted: "New route ready — continuing guidance.",
+    rerouteFailed: "Couldn't find a new route. Stop here safely and tell me the destination again.",
+    locationExplainer: "📍 Planning uses your location — the route starts from where you are.",
     selectedCandidate: (n, label) => `Selected ${n}: ${label}.`,
     cancel: "Cancelled.",
     errors: {
@@ -195,6 +203,10 @@ export const journeyStrings: Record<
     taskPlanFirst: "पहले मंज़िल plan करें — फिर मैं रास्ता बता सकती हूँ।",
     taskHelp: "आप बोल सकते हैं: मैं कहाँ हूँ, कितना दूर, दोहराओ, अगला, रास्ता बंद करो — या मंज़िल बदल।",
     taskMicDenied: "माइक्रोफ़ोन ब्लॉक है — आवाज़ से कंट्रोल के लिए browser settings में इसे allow करें।",
+    rerouting: "आप रास्ते से हट गए — नया रास्ता निकाल रही हूँ। सुरक्षित रहें, एक पल रुकें।",
+    rerouted: "नया रास्ता तैयार — मार्गदर्शन जारी।",
+    rerouteFailed: "नया रास्ता नहीं मिला। सुरक्षित रुकें और मंज़िल दोबारा बताएँ।",
+    locationExplainer: "📍 Planning के लिए आपकी location चाहिए — रास्ता वहीं से बनेगा।",
     selectedCandidate: (n, label) => `${n} चुना: ${label}.`,
     cancel: "रद्द कर दिया।",
     errors: {
@@ -237,6 +249,10 @@ export const journeyStrings: Record<
     taskPlanFirst: "आधी मंजिल plan करा — मग मी रस्ता सांगू शकते.",
     taskHelp: "तुम्ही म्हणू शकता: मी कुठे आहे, किती लांब, पुन्हा सांगा, पुढचं, मार्गदर्शन थांबवा — किंवा मंजिल बदल.",
     taskMicDenied: "मायक्रोफोन ब्लॉक आहे — आवाजाने नियंत्रणासाठी browser settings मध्ये तो allow करा.",
+    rerouting: "तुम्ही रस्त्याबाहेर गेला आहात — नवीन रस्ता काढत आहे. सुरक्षित राहा, थोडं थांबा.",
+    rerouted: "नवीन रस्ता तयार — मार्गदर्शन सुरू.",
+    rerouteFailed: "नवीन रस्ता सापडला नाही. सुरक्षित थांबा आणि मंजिल पुन्हा सांगा.",
+    locationExplainer: "📍 Planning साठी तुमचं स्थान लागेल — रस्ता तिथूनच बनेल.",
     selectedCandidate: (n, label) => `${n} निवडले: ${label}.`,
     cancel: "रद्द केलं.",
     errors: {
@@ -279,6 +295,10 @@ export const journeyStrings: Record<
     taskPlanFirst: "முதலில் இலக்கைத் திட்டமிடுங்கள் — பிறகு நான் வழி காட்டுகிறேன்.",
     taskHelp: "நீங்கள் சொல்லலாம்: நான் எங்கே, எவ்வளவு தூரம், மீண்டும், அடுத்து, வழிகாட்டலை நிறுத்து — அல்லது இலக்கை மாற்று.",
     taskMicDenied: "மைக்கு தடுக்கப்பட்டுள்ளது — குரல் கட்டுப்பாட்டுக்கு browser settings-ல் அனுமதிக்கவும்.",
+    rerouting: "நீங்கள் வழியிலிருந்து விலகிவிட்டீர்கள் — புதிய வழி தேடுகிறேன். பாதுகாப்பாக சற்று நிறுத்துங்கள்.",
+    rerouted: "புதிய வழி தயார் — வழிகாட்டல் தொடர்கிறது.",
+    rerouteFailed: "புதிய வழி கிடைக்கவில்லை. பாதுகாப்பாக நிறுத்தி இலக்கை மீண்டும் சொல்லுங்கள்.",
+    locationExplainer: "📍 Planning-க்கு உங்கள் இருப்பிடம் தேவை — வழி அதிலிருந்தே உருவாகும்.",
     selectedCandidate: (n, label) => `${n} தேர்வு: ${label}.`,
     cancel: "ரத்து செய்யப்பட்டது.",
     errors: {
@@ -449,10 +469,20 @@ function buildInstruction(
  * resolves ambiguity — a single result may be auto-selected, multiple
  * results must be presented to the user. Never a silent first choice.
  */
-export async function geocodeCandidates(query: string): Promise<GeocodeCandidate[]> {
+export async function geocodeCandidates(
+  query: string,
+  bias?: GeoPoint
+): Promise<GeocodeCandidate[]> {
+  // C1: when the user's location is known, add a viewbox around it so
+  // nearby places rank FIRST — "college" finds the user's city, not a
+  // random one across India. Without bounded=1, distant results can still
+  // appear when nothing is nearby (honest fallback, never a blind spot).
+  const viewbox = bias
+    ? `&viewbox=${bias.lon - 0.5},${bias.lat + 0.5},${bias.lon + 0.5},${bias.lat - 0.5}`
+    : "";
   const url =
     `${NOMINATIM_URL}?q=${encodeURIComponent(query)}` +
-    `&format=json&limit=5&countrycodes=in&accept-language=en`;
+    `&format=json&limit=5&countrycodes=in&accept-language=en${viewbox}`;
   let res: Response;
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(15000) });
@@ -575,6 +605,38 @@ export async function fetchRoute(
     steps,
     profile: mode,
   };
+}
+
+/** Reroute policy (C2): constants + pure decision — unit-testable. */
+export const OFFROUTE_THRESHOLD_M = 50;
+export const OFFROUTE_CONSECUTIVE_FIXES = 3;
+export const REROUTE_COOLDOWN_MS = 45_000;
+export const REROUTE_MAX_ATTEMPTS = 3;
+
+export interface RerouteState {
+  offRouteCount: number;
+  lastRerouteAt: number;
+  attempts: number;
+}
+
+export function evaluateReroute(
+  state: RerouteState,
+  offByMeters: number,
+  now: number
+): { reroute: boolean; next: RerouteState } {
+  const count = offByMeters > OFFROUTE_THRESHOLD_M ? state.offRouteCount + 1 : 0;
+  const next: RerouteState = { ...state, offRouteCount: count };
+  const cooled = now - state.lastRerouteAt >= REROUTE_COOLDOWN_MS;
+  const reroute =
+    count >= OFFROUTE_CONSECUTIVE_FIXES &&
+    state.attempts < REROUTE_MAX_ATTEMPTS &&
+    cooled;
+  if (reroute) {
+    next.offRouteCount = 0;
+    next.lastRerouteAt = now;
+    next.attempts = state.attempts + 1;
+  }
+  return { reroute, next };
 }
 
 /** Haversine distance in meters. */
