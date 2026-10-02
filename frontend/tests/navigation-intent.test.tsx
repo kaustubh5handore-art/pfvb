@@ -384,8 +384,7 @@ describe("raw transcript diagnostic (Part A)", () => {
   });
 
   it("production build: hidden unless pfvb_debug_voice=1 is set", async () => {
-    const prevEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     try {
       const ui = await renderDoraChatWithDebug(undefined);
       expect(ui.container.textContent).not.toContain("Diagnostic (debug)");
@@ -398,7 +397,7 @@ describe("raw transcript diagnostic (Part A)", () => {
       expect(ui2.container.textContent).toContain("Diagnostic (debug)");
       await ui2.unmount();
     } finally {
-      process.env.NODE_ENV = prevEnv;
+      vi.unstubAllEnvs();
     }
   });
 });
