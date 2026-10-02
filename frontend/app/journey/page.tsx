@@ -24,6 +24,9 @@ import {
   journeyStrings,
   journeyErrorMessage,
   parseSpokenIndex,
+  evaluateReroute,
+  type RerouteState,
+  type GeoPoint,
   JourneyRoute,
   JourneyStep,
   GeocodeCandidate,
@@ -99,6 +102,8 @@ export default function JourneyPage() {
   const routeRef = useRef<JourneyRoute | null>(null);
   const remainingRef = useRef<number | null>(null);
   const activeStepRef = useRef<number>(0);
+  const rerouteStateRef = useRef<RerouteState>({ offRouteCount: 0, lastRerouteAt: 0, attempts: 0 });
+  const reroutingRef = useRef(false);
   const destRef = useRef<{ lat: number; lon: number; label: string } | null>(null);
   const lastSpokenStepRef = useRef<number>(-1);
   const lastAnnounceRef = useRef(0);
@@ -172,16 +177,45 @@ export default function JourneyPage() {
     [t]
   );
 
+  /** C1: best-effort location for search bias — never blocks the flow. */
+  const getBiasLocation = useCallback(async (): Promise<GeoPoint | null> => {
+    if (!navigator.geolocation) return null;
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (v: GeoPoint | null) => {
+        if (!settled) {
+          settled = true;
+          resolve(v);
+        }
+      };
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (p) => done({ lat: p.coords.latitude, lon: p.coords.longitude }),
+          () => done(null),
+          { enableHighAccuracy: true, timeout: 4000, maximumAge: 60_000 }
+        );
+        window.setTimeout(() => done(null), 4500);
+      } catch {
+        done(null);
+      }
+    });
+  }, []);
+
   /** Location → routing → spoken summary for an already-resolved destination. */
   const resolveRoute = useCallback(
-    async (dest: GeocodeCandidate) => {
+    async (dest: GeocodeCandidate, existingFix?: GeoPoint) => {
       destRef.current = dest;
       remainingRef.current = null;
       setError(null);
       setBusy(true);
       try {
-        announce(t.gettingLocation, "info");
-        const me = await getCurrentLocation();
+        let me = existingFix;
+        if (me) {
+          // Fresh fix already obtained for search bias — reuse it (one prompt).
+        } else {
+          announce(t.gettingLocation, "info");
+          me = await getCurrentLocation();
+        }
 
         announce(t.planningRoute, "info");
         const r = await fetchRoute(mode, me, dest, language);
@@ -204,6 +238,29 @@ export default function JourneyPage() {
       }
     },
     [mode, language, t, announce, getCurrentLocation]
+  );
+
+  /** C2: off-route → re-plan from the current fix to the same destination. */
+  const reroute = useCallback(
+    async (me: GeoPoint) => {
+      const dest = destRef.current;
+      if (!dest || reroutingRef.current) return;
+      reroutingRef.current = true;
+      try {
+        announce(t.rerouting, "warning");
+        const r = await fetchRoute(mode, me, dest, language);
+        routeRef.current = r;
+        setRoute(r);
+        lastSpokenStepRef.current = -1;
+        announce(t.rerouted, "info");
+      } catch (err) {
+        announce(journeyErrorMessage(err, language), "warning");
+        setError(journeyErrorMessage(err, language));
+      } finally {
+        reroutingRef.current = false;
+      }
+    },
+    [mode, language, t, announce]
   );
 
   /** P0-2: user picked a candidate (tap or spoken number) — confirm + route. */
@@ -231,11 +288,13 @@ export default function JourneyPage() {
     setBusy(true);
     setError(null);
     setRoute(null);
+    rerouteStateRef.current = { offRouteCount: 0, lastRerouteAt: 0, attempts: 0 };
     try {
-      // 1. Resolve the destination FIRST — location is requested only when
-      //    a resolved destination actually needs it.
+      // 1. C1: best-effort location for search bias — requested inside this
+      //    Plan tap; failure is silent and the search simply stays global.
       announce(t.findingDestination, "info");
-      const found = await geocodeCandidates(q);
+      const bias = await getBiasLocation();
+      const found = await geocodeCandidates(q, bias ?? undefined);
 
       // 2. Ambiguity is the user's decision, never a silent first result.
       if (found.length > 1) {
@@ -253,8 +312,8 @@ export default function JourneyPage() {
         return;
       }
 
-      // 3. Single clear result → continue normally.
-      await resolveRoute(found[0]);
+      // 3. Single clear result → continue normally (reuse the bias fix).
+      await resolveRoute(found[0], bias ?? undefined);
     } catch (err) {
       setError(journeyErrorMessage(err, language));
     } finally {
@@ -301,6 +360,19 @@ export default function JourneyPage() {
           activeStepRef.current = nearest;
           setRemaining(remaining);
 
+          // C2: off-route detection — 3 consecutive fixes 50m+ from the
+          // nearest turn point → honest announce + re-plan (throttled, capped).
+          const offBy = distanceMeters(me, {
+            lat: rNow.steps[nearest].lat,
+            lon: rNow.steps[nearest].lon,
+          });
+          const decision = evaluateReroute(rerouteStateRef.current, offBy, Date.now());
+          rerouteStateRef.current = decision.next;
+          if (decision.reroute && !reroutingRef.current) {
+            void reroute(me);
+            return;
+          }
+
           if (distToDest <= 25 && phase.current.state !== "arrived") {
             phase.current = { state: "arrived" };
             setPhaseLabel("arrived");
@@ -332,7 +404,7 @@ export default function JourneyPage() {
         { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
       );
     },
-    [announce, t]
+    [announce, t, reroute]
   );
 
   const beginWalking = useCallback(() => {
@@ -360,6 +432,7 @@ export default function JourneyPage() {
     setPhaseLabel("setup");
     setRoute(null);
     remainingRef.current = null;
+    rerouteStateRef.current = { offRouteCount: 0, lastRerouteAt: 0, attempts: 0 };
     setRemaining(null);
     announce(t.guidanceStopped, "info");
   }, [announce, t]);
@@ -546,6 +619,9 @@ export default function JourneyPage() {
           <>
             <div className="setting-col">
               <label htmlFor="jdest">{t.destinationLabel}</label>
+              <p className="vb-hint" style={{ marginTop: 0 }}>
+                {t.locationExplainer}
+              </p>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <input
                   id="jdest"

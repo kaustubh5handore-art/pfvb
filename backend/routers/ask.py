@@ -34,10 +34,9 @@ class AskResponse(BaseModel):
 @router.post("", response_model=AskResponse)
 @limiter.limit("20/minute")
 def ask(request: Request, body: AskRequest) -> AskResponse:
-    emotion = emotion_detection.detect(body.text)
-    system_prompt = gemini_text.ASK_SYSTEM_PROMPT.format(
-        tone=emotion_detection.tone_instruction(emotion)
-    )
+    # P1: tone adapts only on confident classification (low → neutral tone).
+    tone = emotion_detection.detect_for_tone(body.text)
+    system_prompt = gemini_text.ASK_SYSTEM_PROMPT.format(tone=tone)
 
     draft = None
     try:

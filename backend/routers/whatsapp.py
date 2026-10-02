@@ -42,9 +42,10 @@ def _download_twilio_media(media_url: str, account_sid: str, auth_token: str) ->
 
 
 def _answer_question(user_text: str) -> str:
-    emotion = emotion_detection.detect(user_text)
+    # P1: tone adapts only on confident classification.
+    tone = emotion_detection.detect_for_tone(user_text)
     system_prompt = gemini_text.ASK_SYSTEM_PROMPT.format(
-        tone=emotion_detection.tone_instruction(emotion)
+        tone=tone
     )
     draft = gemini_text.ask_text(system_prompt, user_text)
     review = hallucination_shield.review(draft)

@@ -15,6 +15,10 @@ export interface AskResponse {
 export interface DocumentResponse {
   guidance: string;
   risk_flag: "low" | "medium" | "high";
+  /** P1: structured confidence from the document JSON contract
+   *  (high|medium|low). Older deployments may omit it — undefined is
+   *  treated as "medium" (act with the existing honest behavior). */
+  confidence?: "high" | "medium" | "low";
 }
 
 export interface GrievanceResponse {

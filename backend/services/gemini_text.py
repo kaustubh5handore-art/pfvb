@@ -64,6 +64,10 @@ be read aloud, so:
 - If the image is blurry, cut off, or you cannot confidently identify the document, say that \
   plainly and ask the user to retake the photo with better light, instead of guessing.
 - Never invent a name, ID number, or date you cannot actually read in the image.
+
+Reply ONLY with a JSON object, no markdown fences:
+{"document_type": "<short document name>", "guidance": "<what you would say aloud, including the \
+honest retake request when the photo is unreadable>", "confidence": "<high | medium | low>"}
 """
 
 _client: genai.Client | None = None

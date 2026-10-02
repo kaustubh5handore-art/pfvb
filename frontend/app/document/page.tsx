@@ -6,6 +6,15 @@ import Link from "next/link";
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
 import { readDocument, DocumentResponse } from "@/lib/voicebridgeApi";
+import { documentResultKind } from "@/lib/dora/confidence";
+
+// P1: low-confidence readings show an honest retake hint (localized ×4).
+const RETAKE_HINT: Record<Language, string> = {
+  hindi: "फोटो साफ़ नहीं आई — पूरा दस्तावेज़ फ्रेम में रखकर दोबारा लें।",
+  marathi: "फोटो स्पष्ट आली नाही — संपूर्ण दस्तऐवज फ्रेममध्ये ठेवून पुन्हा घ्या.",
+  tamil: "படம் தெளிவாக இல்லை — முழு ஆவணமும் பிரேமில் இருக்குமாறு மீண்டும் எடுக்கவும்.",
+  english: "The photo wasn't clear enough — retake it with the whole document in frame.",
+};
 
 export default function DocumentPage() {
   const [language, setLanguage] = useState<Language>("hindi");
@@ -28,7 +37,10 @@ export default function DocumentPage() {
     readDocument(file, language)
       .then((res) => {
         setGuidance(res);
-        speak(res.guidance, "normal");
+        // P1 confidence contract: low → the guidance IS the honest retake
+        // request; speak it with a warning tone (never as a confident read).
+        const retake = documentResultKind(res.confidence ?? "medium") === "retake";
+        speak(res.guidance, retake ? "warning" : "normal");
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
@@ -73,6 +85,9 @@ export default function DocumentPage() {
             aria-live="polite"
           >
             {guidance.guidance}
+            {documentResultKind(guidance.confidence ?? "medium") === "retake" && (
+              <p className="vb-hint">{RETAKE_HINT[language]}</p>
+            )}
           </div>
         )}
       </div>

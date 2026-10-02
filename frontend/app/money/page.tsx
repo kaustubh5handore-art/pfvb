@@ -6,6 +6,16 @@ import Link from "next/link";
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
 import { identifyCurrency, CurrencyResult } from "@/lib/identifyApi";
+import { moneyResultKind } from "@/lib/dora/confidence";
+
+// P1: low-confidence/unclear reads ask for a retake INSTEAD of speaking a
+// possibly-wrong denomination. Localized in the four PFVB languages.
+const RETAKE_SPOKEN: Record<Language, string> = {
+  hindi: "नोट साफ़ नहीं पढ़ पाई — बिल्कुल सीधा रखें, अच्छी रोशनी में फिर कोशिश करें।",
+  marathi: "नोट स्पष्ट वाचता आला नाही — तो सरळ धरा, चांगल्या उजेडात पुन्हा प्रयत्न करा.",
+  tamil: "நோட்டை தெளிவாக படிக்க முடியவில்லை — சமமாக பிடித்து, நல்ல ஒளியில் மீண்டும் முயற்சிக்கவும்.",
+  english: "Couldn't read the note clearly — hold it flat, in good light, and try again.",
+};
 
 /**
  * /money — Currency Reader for blind and low-vision users.
@@ -47,7 +57,13 @@ export default function MoneyPage() {
       try {
         const res = await identifyCurrency(blob, language);
         setResult(res);
-        speak(res.spoken, res.denomination.startsWith("NOT_A_NOTE") || res.denomination === "UNCLEAR" ? "warning" : "normal");
+        // P1 confidence contract: LOW confidence or UNCLEAR → never speak a
+        // guessed denomination; honestly ask for a retake instead.
+        if (moneyResultKind(res) === "retake") {
+          speak(RETAKE_SPOKEN[language] ?? RETAKE_SPOKEN.english, "warning");
+        } else {
+          speak(res.spoken, "normal");
+        }
       } catch (err) {
         setError((err as Error).message);
       } finally {
