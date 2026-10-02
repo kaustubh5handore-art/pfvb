@@ -8,6 +8,15 @@ vi.mock("next/link", () => ({
   default: (props: Record<string, unknown>) => React.createElement("a", props),
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+}));
+
 import JourneyPage from "@/app/journey/page";
 import {
   journeyErrorMessage,

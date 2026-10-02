@@ -8,6 +8,7 @@ import { guideFor } from "@/lib/dora/context";
 import { getDoraIntro } from "@/lib/dora/intro";
 import { doraActions, DoraAction, DoraActionContext, DoraSettingKey, runDoraAction } from "@/lib/dora/actions";
 import { matchIntent } from "@/lib/dora/intents";
+import { getActiveTask, matchTaskHandler } from "@/lib/dora/activeTask";
 import { doraStrings, DoraStrings, pickVoice } from "@/lib/dora/i18n";
 import { Settings, useSettings } from "@/lib/settings";
 import { CapabilityProfile, getCapabilityProfile, getInteractionStrategy } from "@/lib/capabilities";
@@ -215,8 +216,24 @@ export function useDora() {
       setMessages((prev) => [...prev, { role: "user", text }]);
       setState("processing");
 
-      const action = matchIntent(text);
-      if (action) {
+      const globalAction = matchIntent(text);
+
+      // Phase B — ACTIVE TASK CHECK: a running feature (e.g. Guided
+      // Journey) registered deterministic handlers; they win over the
+      // global pipeline EXCEPT for safety intents (SOS always first).
+      const task = getActiveTask();
+      const taskHandler =
+        task && globalAction?.type !== "open_sos"
+          ? matchTaskHandler(task, text)
+          : null;
+      if (task && taskHandler) {
+        taskHandler.run();
+        pushDora(`${task.label} · ${taskHandler.description}`);
+        setState("idle");
+        return;
+      }
+
+      if (globalAction) {
         // Deterministic, typed action — describe it honestly (localized),
         // then run it. No retries, no fabricated capabilities.
         const byType: Partial<Record<DoraAction["type"], string>> = {
@@ -233,11 +250,12 @@ export function useDora() {
           change_setting: strings.settingDone,
           change_language: strings.settingsOpened,
         };
-        const description = action.type === "show_help" ? "" : byType[action.type] ?? strings.opened;
-        runAction(action);
+        const description =
+          globalAction.type === "show_help" ? "" : byType[globalAction.type] ?? strings.opened;
+        runAction(globalAction);
         setState("idle");
         if (description) {
-          pushDora(description, action.route ? [doraActions.openFeature(action.route)] : undefined);
+          pushDora(description, globalAction.route ? [doraActions.openFeature(globalAction.route)] : undefined);
           speak(description);
         }
         return;

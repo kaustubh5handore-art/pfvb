@@ -113,6 +113,10 @@ export const journeyStrings: Record<
     foundMultiple: string;
     choosePrompt: (max: number) => string;
     pickAgain: (max: number) => string;
+    taskNothingToConfirm: string;
+    taskNotGuiding: string;
+    taskPlanFirst: string;
+    taskHelp: string;
     selectedCandidate: (n: number, label: string) => string;
     cancel: string;
     errors: Record<JourneyErrorCode, (detail?: string, query?: string) => string>;
@@ -142,6 +146,10 @@ export const journeyStrings: Record<
     foundMultiple: "Dora found multiple places:",
     choosePrompt: (max) => `Please say 1 or up to ${max}.`,
     pickAgain: (max) => `Please say a number from 1 to ${max}.`,
+    taskNothingToConfirm: "Nothing to confirm right now.",
+    taskNotGuiding: "Guidance isn't running right now.",
+    taskPlanFirst: "Plan a destination first — then I can guide you.",
+    taskHelp: "You can say: where am I, how far, repeat, next, stop navigation — or change destination.",
     selectedCandidate: (n, label) => `Selected ${n}: ${label}.`,
     cancel: "Cancelled.",
     errors: {
@@ -180,6 +188,10 @@ export const journeyStrings: Record<
     foundMultiple: "डोरा को कई जगहें मिलीं:",
     choosePrompt: (max) => `कृपया 1 से ${max} तक में से एक बोलें।`,
     pickAgain: (max) => `कृपया 1 से ${max} तक में से कोई एक संख्या बोलें।`,
+    taskNothingToConfirm: "अभी कुछ confirm करना बाकी नहीं है।",
+    taskNotGuiding: "अभी मार्गदर्शन चालू नहीं है।",
+    taskPlanFirst: "पहले मंज़िल plan करें — फिर मैं रास्ता बता सकती हूँ।",
+    taskHelp: "आप बोल सकते हैं: मैं कहाँ हूँ, कितना दूर, दोहराओ, अगला, रास्ता बंद करो — या मंज़िल बदल।",
     selectedCandidate: (n, label) => `${n} चुना: ${label}.`,
     cancel: "रद्द कर दिया।",
     errors: {
@@ -217,6 +229,10 @@ export const journeyStrings: Record<
     foundMultiple: "डोराला अनेक जागा आढळल्या:",
     choosePrompt: (max) => `कृपया 1 ते ${max} पैकी एक सांगा.`,
     pickAgain: (max) => `कृपया 1 ते ${max} पैकी एक क्रमांक सांगा.`,
+    taskNothingToConfirm: "सध्या काही confirm करायचं बाकी नाही.",
+    taskNotGuiding: "सध्या मार्गदर्शन सुरू नाही.",
+    taskPlanFirst: "आधी मंजिल plan करा — मग मी रस्ता सांगू शकते.",
+    taskHelp: "तुम्ही म्हणू शकता: मी कुठे आहे, किती लांब, पुन्हा सांगा, पुढचं, मार्गदर्शन थांबवा — किंवा मंजिल बदल.",
     selectedCandidate: (n, label) => `${n} निवडले: ${label}.`,
     cancel: "रद्द केलं.",
     errors: {
@@ -254,6 +270,10 @@ export const journeyStrings: Record<
     foundMultiple: "டோராவுக்கு பல இடங்கள் கிடைத்தன:",
     choosePrompt: (max) => `1 முதல் ${max} வரை ஒன்றைச் சொல்லுங்கள்.`,
     pickAgain: (max) => `1 முதல் ${max} வரை ஒரு எண்ணைச் சொல்லுங்கள்.`,
+    taskNothingToConfirm: "இப்போது உறுதிப்படுத்த ஒன்றும் இல்லை.",
+    taskNotGuiding: "தற்போது வழிகாட்டல் இயங்கவில்லை.",
+    taskPlanFirst: "முதலில் இலக்கைத் திட்டமிடுங்கள் — பிறகு நான் வழி காட்டுகிறேன்.",
+    taskHelp: "நீங்கள் சொல்லலாம்: நான் எங்கே, எவ்வளவு தூரம், மீண்டும், அடுத்து, வழிகாட்டலை நிறுத்து — அல்லது இலக்கை மாற்று.",
     selectedCandidate: (n, label) => `${n} தேர்வு: ${label}.`,
     cancel: "ரத்து செய்யப்பட்டது.",
     errors: {

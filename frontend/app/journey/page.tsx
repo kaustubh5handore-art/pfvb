@@ -1,11 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import LanguagePicker from "@/components/LanguagePicker";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
+import { useVoiceCommands } from "@/hooks/useVoiceCommands";
 import { recognitionLocale } from "@/lib/dora/i18n";
+import {
+  JOURNEY_HANDLER_KEYWORDS,
+  clearActiveTask,
+  setActiveTask,
+  type ActiveTaskHandler,
+  type TaskHandlerId,
+} from "@/lib/dora/activeTask";
 import { useSettings } from "@/lib/settings";
 import {
   geocodeCandidates,
@@ -46,13 +55,18 @@ import { vibrate } from "@/lib/haptics";
 
 type Mode = "walking" | "driving";
 
+// Same wake words as the Navigate page (navigate/page.tsx) — one product
+// wake-word language across PFVB.
+const WAKE_WORDS = ["pathfinder", "pfvb", "पीएफवीबी", "पी एफ वी बी"];
+
 interface Phase {
   state: "setup" | "summary" | "walking" | "arrived";
 }
 
 export default function JourneyPage() {
+  const router = useRouter();
   // Phase A P0-1: language follows the centralized settings store — the
-  // SAME pathfinder_settings every PFVB surface reads. No second store.
+  // SAME pathfinder_settings every PFVB surface reads. No page-local store.
   const [settings, update] = useSettings();
   const language: JourneyLanguage = settings.primaryLanguage;
   const t = journeyStrings[language];
@@ -323,6 +337,130 @@ export default function JourneyPage() {
     announce(t.guidanceStopped, "info");
   }, [announce, t]);
 
+  // ---------------------------------------------------------------------
+  // Phase B — ACTIVE TASK: register deterministic journey handlers so Dora
+  // (chat surface) AND the hands-free voice loop below can continue THIS
+  // journey instead of re-opening it. Handlers are closures over this
+  // page's own state — Dora never duplicates journey logic. Descriptions
+  // and behavior are phase-aware; nothing fakes success.
+  // ---------------------------------------------------------------------
+  const currentStep = route?.steps[Math.min(activeStep, route.steps.length - 1)];
+  const nextStep = route?.steps[activeStep + 1];
+
+  const journeyHandlers: ActiveTaskHandler[] = [
+    {
+      id: "confirm",
+      keywords: JOURNEY_HANDLER_KEYWORDS.confirm,
+      description: phaseLabel === "summary" ? t.guidanceStarted : t.taskNothingToConfirm,
+      run: () => {
+        if (phaseLabel === "summary") beginWalking();
+        else announce(t.taskNothingToConfirm, "info");
+      },
+    },
+    {
+      id: "whereAmI",
+      keywords: JOURNEY_HANDLER_KEYWORDS.whereAmI,
+      description: currentStep ? `${currentStep.instruction} ${t.thenMetres(remaining ?? route?.distance ?? 0)}` : t.taskPlanFirst,
+      run: () => {
+        if (phaseLabel === "walking" && currentStep) {
+          announce(`${currentStep.instruction} ${t.thenMetres(remaining ?? route?.distance ?? 0)}`, "info");
+        } else if (phaseLabel === "summary") {
+          announce(t.thenMetres(route?.distance ?? 0), "info");
+        } else {
+          announce(t.taskPlanFirst, "info");
+        }
+      },
+    },
+    {
+      id: "howFar",
+      keywords: JOURNEY_HANDLER_KEYWORDS.howFar,
+      description: t.thenMetres(remaining ?? route?.distance ?? 0),
+      run: () => {
+        if (route) announce(t.thenMetres(remaining ?? route.distance), "info");
+        else announce(t.taskPlanFirst, "info");
+      },
+    },
+    {
+      id: "repeatStep",
+      keywords: JOURNEY_HANDLER_KEYWORDS.repeatStep,
+      description: currentStep?.instruction ?? t.taskNotGuiding,
+      run: () => {
+        if (phaseLabel === "walking" && currentStep) announce(currentStep.instruction, "info");
+        else announce(t.taskNotGuiding, "warning");
+      },
+    },
+    {
+      id: "nextInstruction",
+      keywords: JOURNEY_HANDLER_KEYWORDS.nextInstruction,
+      description: nextStep?.instruction ?? (route ? t.arrivedSpoken : t.taskNotGuiding),
+      run: () => {
+        if (phaseLabel === "walking" && nextStep) announce(nextStep.instruction, "info");
+        else if (phaseLabel === "walking") announce(t.arrivedSpoken, "info");
+        else announce(t.taskNotGuiding, "warning");
+      },
+    },
+    {
+      id: "stopNavigation",
+      keywords: JOURNEY_HANDLER_KEYWORDS.stopNavigation,
+      description: phaseLabel === "walking" || phaseLabel === "summary" ? t.guidanceStopped : t.taskNotGuiding,
+      run: () => {
+        if (phaseLabel === "walking" || phaseLabel === "summary") cancel();
+        else announce(t.taskNotGuiding, "warning");
+      },
+    },
+    {
+      id: "changeDestination",
+      keywords: JOURNEY_HANDLER_KEYWORDS.changeDestination,
+      description: t.destinationLabel,
+      run: () => {
+        cancel();
+        setDestQuery("");
+        setCandidates(null);
+        announce(t.destinationLabel, "info");
+      },
+    },
+    {
+      id: "goBack",
+      keywords: JOURNEY_HANDLER_KEYWORDS.goBack,
+      description: t.cancel,
+      run: () => router.back(),
+    },
+    {
+      id: "help",
+      keywords: JOURNEY_HANDLER_KEYWORDS.help,
+      description: t.taskHelp,
+      run: () => announce(t.taskHelp, "info"),
+    },
+  ];
+
+  // Register the active task for as long as this page exists; unmount
+  // clears it (same lifecycle as the GPS cleanup above).
+  useEffect(() => {
+    setActiveTask({
+      type: "journey",
+      route: "/journey",
+      label: "Guided Journey",
+      handlers: journeyHandlers,
+    });
+    return () => clearActiveTask();
+  });
+
+  // Hands-free voice loop while guiding — the SAME hook and wake-word
+  // pattern as Navigate ("Pathfinder, how far"), suspended automatically
+  // while PFVB is speaking so the mic never hears its own cues. Armed only
+  // in the walking phase; in setup the destination mic stays the listener.
+  const journeyVoiceCommands = journeyHandlers.map((h) => ({
+    keywords: h.keywords,
+    action: h.run,
+    description: h.description,
+  }));
+  const { listening: voiceLoopListening } = useVoiceCommands({
+    enabled: phaseLabel === "walking",
+    language: recognitionLocale(language),
+    wakeWords: WAKE_WORDS,
+    commands: journeyVoiceCommands,
+  });
+
   const fmtTotal = (m: number) =>
     m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 
@@ -467,6 +605,11 @@ export default function JourneyPage() {
               {fixCount > 0 && (
                 <p className="vb-hint">
                   GPS updates received: {fixCount}
+                </p>
+              )}
+              {voiceLoopListening && (
+                <p className="vb-hint" aria-hidden="true">
+                  🎤 Listening for "Pathfinder" — try "how far", "where am I", "stop navigation".
                 </p>
               )}
             </div>
