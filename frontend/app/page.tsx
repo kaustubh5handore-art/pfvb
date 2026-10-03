@@ -81,7 +81,7 @@ export default function HomePage() {
     return (
       <main className="landing-page">
         <SiteHeader />
-        <VoiceWelcome />
+        <VoiceWelcome onDismissed={() => setShowVoiceWelcome(false)} />
       </main>
     );
   }

@@ -7,7 +7,14 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushSpy, replace: vi.fn(), back: vi.fn() }),
 }));
 
+// The home page lazy-loads the real DoraChat (speech + AI client) — stubbed
+// so the skip-transition tests stay hermetic and fast.
+vi.mock("@/components/dora/DoraChat", () => ({
+  default: () => <div data-testid="dora-chat-stub" />,
+}));
+
 import VoiceWelcome from "@/components/VoiceWelcome";
+import HomePage from "@/app/page";
 import { matchIntent } from "@/lib/dora/intents";
 import { doraStrings } from "@/lib/dora/i18n";
 import { useDora } from "@/lib/dora/useDora";
@@ -138,6 +145,63 @@ describe("first-launch gating (existing onboarding flag, no second store)", () =
     window.localStorage.setItem(ONBOARDING_FLAG, ONBOARDING_DONE);
     renderWelcome();
     expect(container!.textContent).toBe("");
+  });
+});
+
+describe("welcome skip → immediate home (Phase 1 preview bug fix)", () => {
+  // Full-page level: the real gating in app/page.tsx, with only the lazy
+  // DoraChat stubbed. A fresh render() ≙ a browser load of "/".
+  async function renderHome() {
+    container = document.body.appendChild(document.createElement("div"));
+    await act(async () => {
+      root = createRoot(container!);
+      root!.render(<HomePage />);
+    });
+  }
+
+  it("2a. fresh first launch → the welcome shows in place of the home", async () => {
+    await renderHome();
+    const text = container!.textContent ?? "";
+    expect(text).toContain("Welcome to PFVB");
+    expect(text).not.toContain("Hello Dora");
+  });
+
+  it("2b. click Skip → persisted → welcome gone → home visible immediately (no reload)", async () => {
+    await renderHome();
+    clickButton("Skip for now");
+    // Flush the lazy DoraChat load that the home render starts.
+    await act(async () => {});
+
+    expect(window.localStorage.getItem(ONBOARDING_FLAG)).toBe(ONBOARDING_VOICE_DONE);
+    const text = container!.textContent ?? "";
+    expect(text).toContain("Hello Dora");
+    expect(text).toContain("Quick actions");
+    expect(text).not.toContain("Welcome to PFVB");
+    // The same-URL push still runs (harmless no-op); the UI swap came from
+    // component state in the same tick — never a page reload.
+    expect(pushSpy).toHaveBeenCalledWith("/");
+  });
+
+  it("2c. after skip, a reload (fresh mount) stays skipped — home directly", async () => {
+    await renderHome();
+    clickButton("Skip for now");
+    await act(async () => {});
+    act(() => root?.unmount());
+    container?.remove();
+    root = null;
+
+    await renderHome();
+    const text = container!.textContent ?? "";
+    expect(text).not.toContain("Welcome to PFVB");
+    expect(text).toContain("Hello Dora");
+  });
+
+  it("2d. returning user (flag already set) opens home directly", async () => {
+    window.localStorage.setItem(ONBOARDING_FLAG, ONBOARDING_VOICE_DONE);
+    await renderHome();
+    const text = container!.textContent ?? "";
+    expect(text).not.toContain("Welcome to PFVB");
+    expect(text).toContain("Hello Dora");
   });
 });
 
