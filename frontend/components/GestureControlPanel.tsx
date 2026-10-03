@@ -13,8 +13,11 @@ import {
  * GestureControlPanel — minimal Control Status UI for hand-gesture control
  * (Phase 2), shown in the Accessibility Center.
  *
- * - Renders ONLY when both controlEnabled and gestureControl are on; when
- *   the setting is off there is no UI, no camera, and no inference.
+ * - Gated by `gestureControl` ALONE (Phase 1's `controlEnabled` governs the
+ *   keyboard/pointer pipeline and is deliberately NOT a second gate here —
+ *   it has no user-facing toggle, so requiring it would make gestures
+ *   unreachable from the UI). When the setting is off there is no UI, no
+ *   camera, and no inference.
  * - The camera starts ONLY on the explicit Start tap (never at page load),
  *   uses the FRONT camera through the explicit ownership handoff, and stops
  *   on Stop, on disabling the setting, on unmount, and pauses automatically
@@ -29,7 +32,7 @@ export default function GestureControlPanel() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controllerRef = useRef<GestureController | null>(null);
 
-  const enabled = settings.controlEnabled === true && settings.gestureControl === true;
+  const enabled = settings.gestureControl === true;
 
   const makeController = useCallback(() => {
     return createGestureController({
@@ -37,7 +40,7 @@ export default function GestureControlPanel() {
       onStatus: (s) => setStatus(s),
       getEnabled: () => {
         const stored = readStoredSettings();
-        return stored.controlEnabled === true && stored.gestureControl === true;
+        return stored.gestureControl === true;
       },
     });
   }, []);
