@@ -27,6 +27,8 @@ export interface Settings {
   interactionPreference: "voice" | "visual"; // set during onboarding
   // --- Multimodal control orchestrator (Phase 1 foundation) ---
   controlEnabled: boolean; // keyboard/pointer control-event pipeline; OFF by default
+  // --- Multimodal control Phase 2 (hand gesture) ---
+  gestureControl: boolean; // front-camera gesture inference; OFF → no camera, no inference
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   doraVoiceMode: false,
   interactionPreference: "visual",
   controlEnabled: false, // multimodal control ships DISABLED (Phase 1 foundation)
+  gestureControl: false, // hand-gesture control ships DISABLED (Phase 2)
 };
 
 const STORAGE_KEY = "pathfinder_settings";

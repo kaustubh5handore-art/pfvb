@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import {
+  acquireCameraOwnership,
+  releaseCameraOwnership,
+} from "@/lib/control/cameraOwnership";
+
 interface CameraFeedProps {
   onReady: (video: HTMLVideoElement) => void;
   onError: (message: string) => void;
@@ -10,6 +15,11 @@ interface CameraFeedProps {
 /**
  * WebRTC rear-camera feed. Requests the environment-facing camera and hands
  * the live video element to the parent once streaming.
+ *
+ * The camera claim is registered in the explicit ownership registry
+ * (lib/control/cameraOwnership.ts): while this feed streams, Gesture Control
+ * (front camera) is refused — and if Gesture Control holds the camera, this
+ * feed reports an honest error instead of silently stealing the stream.
  */
 export default function CameraFeed({ onReady, onError }: CameraFeedProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -27,6 +37,14 @@ export default function CameraFeed({ onReady, onError }: CameraFeedProps) {
         });
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        if (!acquireCameraOwnership("pathfinder-navigate", "rear")) {
+          stream.getTracks().forEach((track) => track.stop());
+          if (!cancelled) {
+            setStatus("error");
+            onError("The camera is in use by Gesture Control. Stop gesture control and try again.");
+          }
           return;
         }
         streamRef.current = stream;
@@ -59,6 +77,7 @@ export default function CameraFeed({ onReady, onError }: CameraFeedProps) {
 
     return () => {
       cancelled = true;
+      releaseCameraOwnership("pathfinder-navigate");
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
