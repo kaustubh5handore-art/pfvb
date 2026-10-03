@@ -770,7 +770,7 @@ export default function JourneyPage() {
                 </div>
               </div>
             ) : (
-              <button type="button" className="btn-secondary" onClick={cancel} style={{ width: "100%" }}>
+              <button type="button" className="btn-secondary" onClick={cancel} style={{ width: "100%" }} data-pfvb-control="cancel">
                 {t.stopButton}
               </button>
             )}

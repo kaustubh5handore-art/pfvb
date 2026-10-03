@@ -90,7 +90,7 @@ export default function SiteHeader() {
           <Link href="/settings" className="nav-link" aria-label="Accessibility Center">
             Accessibility
           </Link>
-          <Link href="/dora" className="dora-launcher" aria-label="Talk to Dora, the PFVB assistant">
+          <Link href="/dora" className="dora-launcher" aria-label="Talk to Dora, the PFVB assistant" data-pfvb-control="ask">
             🎙 Dora
           </Link>
           <Link href="/navigate" className="btn-primary">

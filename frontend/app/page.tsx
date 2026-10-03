@@ -81,7 +81,7 @@ export default function HomePage() {
     return (
       <main className="landing-page">
         <SiteHeader />
-        <VoiceWelcome />
+        <VoiceWelcome onDismissed={() => setShowVoiceWelcome(false)} />
       </main>
     );
   }
@@ -110,7 +110,7 @@ export default function HomePage() {
         </h2>
         <div className="quick-grid">
           {QUICK_ACTIONS.map((action) => (
-            <Link key={action.href} href={action.href} className="quick-card">
+            <Link key={action.href} href={action.href} className="quick-card" data-pfvb-control={action.href.replace("/", "")}>
               <span className="quick-icon" aria-hidden="true">
                 {action.icon}
               </span>
@@ -119,7 +119,7 @@ export default function HomePage() {
             </Link>
           ))}
           {/* Safety is deliberately its own high-visibility card. */}
-          <Link href="/sos" className="quick-card quick-card-sos">
+          <Link href="/sos" className="quick-card quick-card-sos" data-pfvb-control="sos">
             <span className="quick-icon" aria-hidden="true">
               🆘
             </span>

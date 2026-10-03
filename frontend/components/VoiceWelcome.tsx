@@ -40,7 +40,17 @@ const TRY_SAYING = [
  * gates on isFirstLaunch, and this component also refuses to render if the
  * flag appeared under it.
  */
-export default function VoiceWelcome() {
+interface VoiceWelcomeProps {
+  /**
+   * Called after skip persists onboarding. The gating home page must flip
+   * its own welcome state here: a same-URL router.push("/") never remounts
+   * it, so without this callback the welcome would stay on screen until a
+   * manual reload.
+   */
+  onDismissed?: () => void;
+}
+
+export default function VoiceWelcome({ onDismissed }: VoiceWelcomeProps) {
   const router = useRouter();
   const [settings, update] = useSettings();
   const [alreadyWelcomed, setAlreadyWelcomed] = useState(false);
@@ -153,8 +163,11 @@ export default function VoiceWelcome() {
 
   const skip = useCallback(() => {
     markWelcomed();
+    // From the gated home page, router.push("/") is a same-URL no-op that
+    // never remounts it — the parent swaps to the home UI via this callback.
+    onDismissed?.();
     router.push("/");
-  }, [markWelcomed, router]);
+  }, [markWelcomed, onDismissed, router]);
 
   if (alreadyWelcomed) return null;
 

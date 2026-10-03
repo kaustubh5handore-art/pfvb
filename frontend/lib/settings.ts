@@ -25,6 +25,8 @@ export interface Settings {
   primaryLanguage: "hindi" | "marathi" | "tamil" | "english"; // ONE primary language
   doraVoiceMode: boolean; // voice-first: Dora greets and listens on entry
   interactionPreference: "voice" | "visual"; // set during onboarding
+  // --- Multimodal control orchestrator (Phase 1 foundation) ---
+  controlEnabled: boolean; // keyboard/pointer control-event pipeline; OFF by default
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -48,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   primaryLanguage: "english",
   doraVoiceMode: false,
   interactionPreference: "visual",
+  controlEnabled: false, // multimodal control ships DISABLED (Phase 1 foundation)
 };
 
 const STORAGE_KEY = "pathfinder_settings";

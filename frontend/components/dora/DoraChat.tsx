@@ -6,6 +6,7 @@ import { useDora } from "@/lib/dora/useDora";
 import { doraActions, DoraAction } from "@/lib/dora/actions";
 import { recognitionLocale } from "@/lib/dora/i18n";
 import { useSettings } from "@/lib/settings";
+import { setControlActionExecutor } from "@/lib/control/dispatch";
 
 /**
  * DoraChat — the Dora conversation surface (voice + typed in one panel).
@@ -73,6 +74,14 @@ export default function DoraChat() {
     strings,
   } = useDora();
   const [settings] = useSettings();
+
+  // Phase 1 control seam: when Dora is mounted, its EXISTING runAction
+  // (runDoraAction + task continuity) becomes the control layer's execution
+  // path. Unregistered/blocked control events never reach here.
+  useEffect(() => {
+    setControlActionExecutor({ runAction });
+    return () => setControlActionExecutor(null);
+  }, [runAction]);
   const [input, setInput] = useState("");
   const [micSupported, setMicSupported] = useState(false);
   const [listening, setListening] = useState(false);
