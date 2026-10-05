@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import AccessibilityPresets from "@/components/AccessibilityPresets";
 import GestureControlPanel from "@/components/GestureControlPanel";
+import GazeControlPanel from "@/components/GazeControlPanel";
 import ReadAloudWidget from "@/components/ReadAloudWidget";
 import SettingsPanel from "@/components/SettingsPanel";
 import { getCapabilityProfile, getInteractionStrategy } from "@/lib/capabilities";
@@ -59,6 +60,8 @@ export default function AccessibilityCenterPage() {
       </section>
 
       <GestureControlPanel />
+
+      <GazeControlPanel />
 
       <section className="vb-panel" aria-labelledby="feature-a11y-title">
         <h2 id="feature-a11y-title" className="section-title" style={{ fontSize: "1.25rem" }}>
