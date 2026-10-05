@@ -77,6 +77,12 @@ export interface GazeTuning {
   calibrationHoldMs: number;
   /** Feature-space drift above this restarts the corner hold (still moving). */
   calibrationStableDrift: number;
+  /**
+   * EMA factor for landmark jitter (handheld phone sway). New features are
+   * folded in as `smoothed = alpha * raw + (1 - alpha) * smoothed` — low
+   * alpha attenuates sway while real corner changes converge within ~4 frames.
+   */
+  smoothingAlpha: number;
   /** Per-eye iris offset beyond this (normalized by eye width) → low confidence. */
   maxIrisOffset: number;
   /** Horizontal (screen-space) distance beyond which the gaze "left" the target. */
@@ -89,6 +95,7 @@ export const DEFAULT_GAZE_TUNING: GazeTuning = {
   cooldownMs: 2000,
   calibrationHoldMs: 1400,
   calibrationStableDrift: 0.06,
+  smoothingAlpha: 0.25,
   maxIrisOffset: 0.5,
   targetLeaveRadius: 0.09,
 };
@@ -205,6 +212,7 @@ export class GazeEngine {
   private calibrationHoldStart = 0;
   private calibrationSamples: CalibrationSample[] = [];
   private lastFeatures: GazeFeatures | null = null;
+  private smoothedFeatures: GazeFeatures | null = null;
 
   private lastEmitAt = -Infinity;
   private discharged = false;
@@ -213,6 +221,34 @@ export class GazeEngine {
 
   constructor(tuning: Partial<GazeTuning> = {}) {
     this.tuning = { ...DEFAULT_GAZE_TUNING, ...tuning };
+  }
+
+  /**
+   * EMA-smoothed features: raw landmark jitter (handheld phone sway, model
+   * noise) is attenuated while real gaze/head changes converge within a few
+   * frames. The raw frame is folded in as
+   * `smoothed = alpha * raw + (1 - alpha) * smoothed`.
+   */
+  private smooth(raw: GazeFeatures): GazeFeatures {
+    const a = this.tuning.smoothingAlpha;
+    const prev = this.smoothedFeatures;
+    if (!prev) {
+      this.smoothedFeatures = raw;
+      return raw;
+    }
+    const s: GazeFeatures = {
+      gx: a * raw.gx + (1 - a) * prev.gx,
+      gy: a * raw.gy + (1 - a) * prev.gy,
+      hx: a * raw.hx + (1 - a) * prev.hx,
+      hy: a * raw.hy + (1 - a) * prev.hy,
+      eyeOffset: a * raw.eyeOffset + (1 - a) * prev.eyeOffset,
+    };
+    this.smoothedFeatures = s;
+    return s;
+  }
+
+  private clearSmoothing(): void {
+    this.smoothedFeatures = null;
   }
 
   get isCalibrated(): boolean {
@@ -230,6 +266,7 @@ export class GazeEngine {
     this.calibrationHoldStart = 0;
     this.calibrationSamples = [];
     this.lastFeatures = null;
+    this.clearSmoothing();
     this.resetDwell();
   }
 
@@ -239,6 +276,7 @@ export class GazeEngine {
     this.calibrationHoldStart = 0;
     this.calibrationSamples = [];
     this.lastFeatures = null;
+    this.clearSmoothing();
   }
 
   private resetDwell(): void {
@@ -254,12 +292,14 @@ export class GazeEngine {
    */
   calibrate(input: GazeFrameInput): CalibrationProgress | null {
     if (!this.calibrating) return null;
-    const features = extractFeatures(input.landmarks);
-    if (!features || input.score < this.tuning.minConfidence) {
+    const raw = extractFeatures(input.landmarks);
+    if (!raw || input.score < this.tuning.minConfidence) {
       this.calibrationHoldStart = 0; // no usable face — hold restarts
       this.lastFeatures = null;
+      this.clearSmoothing();
       return { step: this.calibrationStep, corner: CALIBRATION_CORNERS[this.calibrationStep], progress: 0 };
     }
+    const features = this.smooth(raw);
     if (this.calibrationHoldStart === 0 || !this.lastFeatures) {
       this.calibrationHoldStart = input.t;
       this.lastFeatures = features;
@@ -280,6 +320,9 @@ export class GazeEngine {
       this.lastFeatures = null;
       if (this.calibrationStep >= CALIBRATION_CORNERS.length) {
         this.calibrating = false; // calibrated — session-only memory
+        // Runtime smoothing starts FRESH: the calibration chain must not
+        // bleed the last corner into the first gaze estimate.
+        this.clearSmoothing();
         return null;
       }
     }
@@ -296,8 +339,12 @@ export class GazeEngine {
    */
   estimate(input: GazeFrameInput): ScreenPoint | null {
     if (this.calibrating || !this.isCalibrated) return null;
-    const features = extractFeatures(input.landmarks);
-    if (!features || input.score < this.tuning.minConfidence) return null;
+    const raw = extractFeatures(input.landmarks);
+    if (!raw || input.score < this.tuning.minConfidence) {
+      this.clearSmoothing();
+      return null;
+    }
+    const features = this.smooth(raw);
     const confidence = gazeConfidence(features, this.tuning);
     if (confidence < this.tuning.minConfidence) return null;
 

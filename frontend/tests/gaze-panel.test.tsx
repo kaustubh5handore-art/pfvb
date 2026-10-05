@@ -35,6 +35,10 @@ vi.mock("@mediapipe/tasks-vision", () => ({
 
 import GazeControlPanel from "@/components/GazeControlPanel";
 import {
+  createGazeController,
+  type GazeStatus,
+} from "@/lib/control/gazeAdapter";
+import {
   getEnabledRemoteModalities,
   resetControlDispatch,
   setEnabledRemoteModalities,
@@ -266,5 +270,104 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
     expect(statusLine()).toBe("Gaze Control: ERROR");
     expect(container!.textContent).toContain("gesture-control");
     releaseCameraOwnership("gesture-control");
+  });
+
+  it("sustained GPU inference failures recover on the CPU delegate (no silent stall)", async () => {
+    // Adapter-level test with a deterministic frame driver (no rAF timing).
+    const gpuLandmarker = {
+      detectForVideo: () => {
+        throw new Error("WebGPU inference failed on this GPU");
+      },
+      close: vi.fn(),
+    };
+    const cpuLandmarker = {
+      detectForVideo: () => ({ faceLandmarks: [] }),
+      close: vi.fn(),
+    };
+    const loader = vi.fn((delegate: "GPU" | "CPU") =>
+      delegate === "GPU" ? Promise.resolve(gpuLandmarker) : Promise.resolve(cpuLandmarker)
+    );
+    const statuses: GazeStatus[] = [];
+    // fake video whose requestVideoFrameCallback we drive manually
+    const frameCallbacks: Array<() => void> = [];
+    const video = {
+      srcObject: null,
+      play: async () => {},
+      readyState: 4,
+      requestVideoFrameCallback: (cb: () => void) => {
+        frameCallbacks.push(cb);
+        return frameCallbacks.length;
+      },
+    } as unknown as HTMLVideoElement;
+
+    const controller = createGazeController({
+      video,
+      onStatus: (s) => statuses.push(s),
+      getEnabled: () => true,
+      loadLandmarker: loader,
+      getUserMedia: (async () => ({ getTracks: () => [{ stop: vi.fn() }] }) as unknown as MediaStream),
+    });
+    await controller.start();
+    expect(loader.mock.calls[0][0]).toBe("GPU");
+
+    // drive ≥5 inference failures through the frame loop
+    for (let i = 0; i < 14 && loader.mock.calls.length < 2; i++) {
+      const cbs = frameCallbacks.splice(0);
+      await act(async () => {
+        cbs.forEach((cb) => cb());
+        await Promise.resolve();
+      });
+    }
+    expect(loader.mock.calls.some((c) => c[0] === "CPU")).toBe(true);
+    expect(gpuLandmarker.close).toHaveBeenCalled();
+    const last = statuses[statuses.length - 1];
+    expect(last.state).not.toBe("error"); // recovered, not silently stalled
+    controller.stop();
+  });
+
+  it("sustained failures on GPU AND CPU surface an honest error (no endless retry)", async () => {
+    // loader SUCCEEDS on both delegates but inference throws on both —
+    // exercises the inference-time recovery path, then the honest error.
+    const loader = vi.fn((delegate: "GPU" | "CPU") =>
+      Promise.resolve({
+        detectForVideo: () => {
+          throw new Error(delegate + " inference failed");
+        },
+        close: vi.fn(),
+      })
+    );
+    const frameCallbacks: Array<() => void> = [];
+    const video = {
+      srcObject: null,
+      play: async () => {},
+      readyState: 4,
+      requestVideoFrameCallback: (cb: () => void) => {
+        frameCallbacks.push(cb);
+        return frameCallbacks.length;
+      },
+    } as unknown as HTMLVideoElement;
+    const statuses: GazeStatus[] = [];
+    const { createGazeController: create } = await import("@/lib/control/gazeAdapter");
+    const controller = create({
+      video,
+      onStatus: (s) => statuses.push(s),
+      getEnabled: () => true,
+      loadLandmarker: loader,
+      getUserMedia: (async () => ({ getTracks: () => [{ stop: vi.fn() }] }) as unknown as MediaStream),
+    });
+    await controller.start();
+    for (let i = 0; i < 30 && statuses[statuses.length - 1].state !== "error"; i++) {
+      const cbs = frameCallbacks.splice(0);
+      await act(async () => {
+        cbs.forEach((cb) => cb());
+        await Promise.resolve();
+      });
+    }
+    const last = statuses[statuses.length - 1];
+    expect(last.state).toBe("error");
+    expect(last.message).toContain("GPU and CPU failed");
+    expect(loader.mock.calls.some((c) => c[0] === "CPU")).toBe(true);
+    expect(loader.mock.calls.length).toBe(2); // one recovery attempt, no endless retry
+    controller.stop();
   });
 });

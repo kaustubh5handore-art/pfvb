@@ -90,24 +90,18 @@ interface LandmarkerLike {
   close?: () => void;
 }
 
-type LandmarkerLoader = () => Promise<LandmarkerLike>;
+type LandmarkerLoader = (delegate: "GPU" | "CPU") => Promise<LandmarkerLike>;
 
-async function defaultLoadLandmarker(): Promise<LandmarkerLike> {
+async function defaultLoadLandmarker(delegate: "GPU" | "CPU"): Promise<LandmarkerLike> {
   const vision = await import("@mediapipe/tasks-vision");
   const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
-  const options = (delegate: "GPU" | "CPU") => ({
+  return (await vision.FaceLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
     runningMode: "VIDEO" as const,
     numFaces: 1, // V1: one face — lower CPU, fewer false positives
     outputFaceBlendshapes: false,
     outputFacialTransformationMatrixes: false,
-  });
-  try {
-    // Prefer the GPU delegate; fall back to CPU on unsupported devices.
-    return (await vision.FaceLandmarker.createFromOptions(fileset, options("GPU"))) as unknown as LandmarkerLike;
-  } catch {
-    return (await vision.FaceLandmarker.createFromOptions(fileset, options("CPU"))) as unknown as LandmarkerLike;
-  }
+  })) as unknown as LandmarkerLike;
 }
 
 export interface GazeIntentDeps {
@@ -153,7 +147,8 @@ export interface GazeControllerOptions {
   onStatus: (status: GazeStatus) => void;
   /** Settings gate — must read the persisted store; false → never start. */
   getEnabled: () => boolean;
-  /** Test seams (default: real MediaPipe + real getUserMedia). */
+  /** Test seams (default: real MediaPipe + real getUserMedia). The loader
+   *  receives the requested delegate ("GPU" first, "CPU" on recovery). */
   loadLandmarker?: LandmarkerLoader;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   /** DOM hook for tests: resolve target id under a normalized screen point. */
@@ -185,6 +180,8 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
   let lastTarget: string | null = null;
   let lastTimingLog = 0;
   let lastCalibrationKey = "";
+  let consecutiveInferenceFailures = 0;
+  let cpuRecoveryAttempted = false;
 
   const setStatus = (status: GazeStatus) => {
     if (status.target !== undefined) lastTarget = status.target;
@@ -213,17 +210,74 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
     try {
       const t0 = performance.now();
       const result = landmarker.detectForVideo(video, t);
-      if (process.env.NODE_ENV !== "production" && t - lastTimingLog > 2000) {
-        lastTimingLog = t;
-        // Development-only inference timing (never shipped to prod builds).
-        console.debug(`[gaze] inference ${(performance.now() - t0).toFixed(1)}ms`);
+      if (process.env.NODE_ENV !== "production") {
+        const faceCount = result.faceLandmarks?.length ?? 0;
+        if (t - lastTimingLog > 2000) {
+          lastTimingLog = t;
+          // Development-only diagnostics: counts and flags ONLY — never raw
+          // landmarks, frames, or gaze history.
+          console.debug(
+            `[gaze] ${(performance.now() - t0).toFixed(1)}ms face=%s landmarkCount=%s inferenceFailures=%d`,
+            faceCount > 0 ? "yes" : "no",
+            faceCount > 0 ? result.faceLandmarks![0].length : 0,
+            consecutiveInferenceFailures
+          );
+        }
       }
       const lm = result.faceLandmarks?.[0] ?? null;
       input = { landmarks: lm, score: lm ? 1 : 0, t };
-    } catch {
-      // A transient inference error is one skipped frame — never a crash.
+      consecutiveInferenceFailures = 0;
+    } catch (err) {
+      // Inference errors are NEVER allowed to silently stall calibration:
+      // count them and recover on the CPU delegate when the GPU keeps failing.
+      consecutiveInferenceFailures += 1;
+      if (process.env.NODE_ENV !== "production") {
+        console.debug(`[gaze] inference failure #${consecutiveInferenceFailures}:`, String(err).slice(0, 120));
+      }
+      if (consecutiveInferenceFailures >= 5) {
+        if (!cpuRecoveryAttempted) {
+          cpuRecoveryAttempted = true;
+          landmarker?.close?.(); // clean up the failing GPU instance
+          landmarker = null;
+          setStatus({
+            state: "calibrating",
+            message: "Switching gaze processing to CPU mode (this device's GPU inference failed)…",
+          });
+          void (async () => {
+            try {
+              const loader = opts.loadLandmarker ?? defaultLoadLandmarker;
+              landmarker = await loader("CPU");
+              consecutiveInferenceFailures = 0;
+            } catch (recoverErr) {
+              releaseAll();
+              state = "error";
+              setStatus({
+                state: "error",
+                message:
+                  "Gaze inference is not working on this device (GPU and CPU failed). " +
+                  String(recoverErr).slice(0, 100),
+              });
+            }
+          })();
+        } else {
+          // CPU recovery was already tried and inference STILL fails — surface
+          // an honest error instead of retrying forever. The loop self-stops
+          // because "error" is not a processing state.
+          releaseAll();
+          state = "error";
+          setStatus({
+            state: "error",
+            message:
+              "Gaze inference is not working on this device (GPU and CPU failed). " +
+              String(err).slice(0, 100),
+          });
+        }
+      }
     }
 
+    // The failure handler may have released everything (recovery exhausted)
+    // — never touch the engine afterwards.
+    if (!engine) return;
     if (engine.isCalibrating) {
       const progress = engine.calibrate(input);
       if (progress) {
@@ -262,7 +316,16 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
   };
 
   const tick = () => {
-    if (disposed || state !== "running" || effectivePaused()) return;
+    // The loop must process frames in BOTH calibrating and running states —
+    // gating on "running" alone would stall calibration forever (the real
+    // Vivo device bug: progress pinned at 0%).
+    if (
+      disposed ||
+      effectivePaused() ||
+      (state !== "running" && state !== "calibrating")
+    ) {
+      return;
+    }
     const video = opts.video;
     if (video.readyState < 2) {
       scheduleNext();
@@ -320,6 +383,8 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
       autoPaused = false;
       frameCounter = 0;
       lastCalibrationKey = "";
+      consecutiveInferenceFailures = 0;
+      cpuRecoveryAttempted = false;
 
       // Settings gate FIRST — disabled gaze mode never touches the camera.
       if (!opts.getEnabled()) {
@@ -358,7 +423,7 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
         setEnabledRemoteModalities(["gaze"]);
 
         const loader = opts.loadLandmarker ?? defaultLoadLandmarker;
-        landmarker = await loader();
+        landmarker = await loader("GPU");
         engine = new GazeEngine(opts.tuning);
         engine.startCalibration(); // every session starts with a fresh calibration
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CALIBRATION_CORNERS,
   DEFAULT_GAZE_TUNING,
+  GAZE_LM,
   GazeEngine,
   extractFeatures,
   gazeConfidence,
@@ -66,8 +67,8 @@ function runCalibration(engine: GazeEngine, frameStep = 100): void {
   engine.startCalibration();
   let t = 0;
   for (const f of CORNER_FEATURES) {
-    // stability requires the same features for calibrationHoldMs (1400) → 15 frames
-    for (let i = 0; i < 16; i++) {
+    // EMA convergence (~4 frames) + calibrationHoldMs (1400) → 24 frames/corner
+    for (let i = 0; i < 24; i++) {
       engine.calibrate({ landmarks: faceFromFeatures(f), score: 1, t });
       t += frameStep;
     }
@@ -96,6 +97,88 @@ afterEach(() => {
   setEnabledRemoteModalities([]);
   clearActiveTask();
   vi.restoreAllMocks();
+});
+
+describe("calibration robustness (real-device regression)", () => {
+  it("landmark index table matches the canonical MediaPipe face mesh (478 incl. iris)", () => {
+    // Canonical face mesh with attention (MediaPipe 0.10.19): iris centers
+    // 468 (left) / 473 (right), eye corners 33/133 (left) and 362/263
+    // (right), nose tip 1.
+    expect(GAZE_LM.LEFT_IRIS).toBe(468);
+    expect(GAZE_LM.RIGHT_IRIS).toBe(473);
+    expect(GAZE_LM.LEFT_EYE_OUTER).toBe(33);
+    expect(GAZE_LM.LEFT_EYE_INNER).toBe(133);
+    expect(GAZE_LM.RIGHT_EYE_INNER).toBe(362);
+    expect(GAZE_LM.RIGHT_EYE_OUTER).toBe(263);
+    expect(GAZE_LM.NOSE_TIP).toBe(1);
+  });
+
+  it("handheld jitter no longer stalls calibration (EMA smoothing)", () => {
+    // Simulate a HANDHELD phone: the same corner features with per-frame
+    // sway well above the old drift gate (±0.04 head sway × 2 weighting).
+    // 32 frames/corner: EMA convergence + the 1400ms hold — a real user
+    // simply holds until the UI advances (no frame budget on device).
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    let t = 0;
+    for (let step = 0; step < 4; step++) {
+      const [gx, gy, hx, hy] = CORNER_FEATURES[step];
+      for (let i = 0; i < 32; i++) {
+        const jx = (i % 2 === 0 ? 0.04 : -0.04) * (0.5 + (i % 5) / 10);
+        const jy = i % 3 === 0 ? 0.03 : -0.03;
+        engine.calibrate({
+          landmarks: faceFromFeatures([gx + jx, gy + jy, hx + jx / 2, hy + jy / 2]),
+          score: 1,
+          t,
+        });
+        t += 100;
+      }
+    }
+    expect(engine.isCalibrated).toBe(true); // smoothing absorbed the sway
+  });
+
+  it("jitter without smoothing would have stalled — drift gate is respected on RAW movement", () => {
+    // sanity: a genuinely moving target still restarts the hold
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    let t = 0;
+    for (let i = 0; i < 10; i++) {
+      // large real movement between frames (0.2 feature steps)
+      engine.calibrate({
+        landmarks: faceFromFeatures([-0.25 + i * 0.2, -0.2, 0.35 + i * 0.1, 0.45]),
+        score: 1,
+        t,
+      });
+      t += 100;
+    }
+    expect(engine.isCalibrated).toBe(false); // real movement is not sampled
+  });
+
+  it("real-shaped 478-point face yields a valid estimate (finite, normalized)", () => {
+    const engine = calibratedEngine();
+    const point = engine.estimate({ landmarks: face(0, 0), score: 1, t: 99999 });
+    expect(point).not.toBeNull();
+    expect(Number.isFinite(point!.x)).toBe(true);
+    expect(Number.isFinite(point!.y)).toBe(true);
+    expect(Number.isFinite(point!.confidence)).toBe(true);
+    expect(point!.x).toBeGreaterThanOrEqual(0);
+    expect(point!.x).toBeLessThanOrEqual(1);
+    expect(point!.y).toBeGreaterThanOrEqual(0);
+    expect(point!.y).toBeLessThanOrEqual(1);
+  });
+
+  it("blinks (eyeOffset above the hard limit) never produce a calibration sample", () => {
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    const blinkFace = face(-0.25, -0.2, 0.35, 0.45);
+    blinkFace[468] = { x: 10, y: 10 }; // lost iris
+    let t = 0;
+    for (let i = 0; i < 20; i++) {
+      engine.calibrate({ landmarks: blinkFace, score: 1, t });
+      t += 200;
+    }
+    expect(engine.isCalibrated).toBe(false);
+  });
 });
 
 describe("gaze feature extraction and estimation", () => {
