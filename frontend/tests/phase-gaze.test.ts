@@ -50,12 +50,17 @@ function face(gx: number, gy: number, hx = 0.5, hy = 0.5): FaceLandmarks {
   return lm;
 }
 
-/** The four corner feature vectors used as calibration targets. */
+/**
+ * The four corner feature vectors in RAW camera coordinates (unmirrored
+ * front camera: user's left = image +x, up = image −y). Looking at the
+ * screen's top-left rotates the eyes/head toward (+x, −y), etc. These are
+ * the user's OBSERVED gaze features while genuinely looking at each corner.
+ */
 const CORNER_FEATURES: Array<[number, number, number, number]> = [
-  [-0.25, -0.2, 0.35, 0.45], // top-left
-  [0.25, -0.2, 0.6, 0.45], // top-right
-  [-0.25, 0.25, 0.35, 0.65], // bottom-left
-  [0.25, 0.25, 0.6, 0.65], // bottom-right
+  [0.25, -0.2, 0.65, 0.35], // top-left  (raw: +x, -y, head right-of-frame)
+  [-0.25, -0.2, 0.35, 0.35], // top-right (raw: -x, -y)
+  [0.25, 0.2, 0.65, 0.65], // bottom-left (raw: +x, +y)
+  [-0.25, 0.2, 0.35, 0.65], // bottom-right (raw: -x, +y)
 ];
 
 function faceFromFeatures(f: [number, number, number, number]): FaceLandmarks {
@@ -67,8 +72,10 @@ function runCalibration(engine: GazeEngine, frameStep = 100): void {
   engine.startCalibration();
   let t = 0;
   for (const f of CORNER_FEATURES) {
-    // EMA convergence (~4 frames) + calibrationHoldMs (1400) → 24 frames/corner
-    for (let i = 0; i < 24; i++) {
+    // Per corner: ~6 EMA-convergence frames (the smoothed gaze physically
+    // travels from the previous corner — the gate honestly rejects until it
+    // arrives) + 14 hold frames + margin → 40 frames.
+    for (let i = 0; i < 40; i++) {
       engine.calibrate({ landmarks: faceFromFeatures(f), score: 1, t });
       t += frameStep;
     }
@@ -81,6 +88,18 @@ function calibratedEngine(tuning = {}): GazeEngine {
   runCalibration(engine);
   expect(engine.isCalibrated).toBe(true);
   return engine;
+}
+
+/**
+ * Settled single-shot estimate: mirrors live use where the user holds gaze —
+ * feeds the same face repeatedly so the EMA converges before reading.
+ */
+function estimateSettled(engine: GazeEngine, lm: FaceLandmarks, t = 99999) {
+  let point = null as ReturnType<GazeEngine["estimate"]>;
+  for (let i = 0; i < 12; i++) {
+    point = engine.estimate({ landmarks: lm, score: 1, t: t + i });
+  }
+  return point;
 }
 
 function featuresOf(lm: FaceLandmarks): GazeFeatures {
@@ -116,14 +135,14 @@ describe("calibration robustness (real-device regression)", () => {
   it("handheld jitter no longer stalls calibration (EMA smoothing)", () => {
     // Simulate a HANDHELD phone: the same corner features with per-frame
     // sway well above the old drift gate (±0.04 head sway × 2 weighting).
-    // 32 frames/corner: EMA convergence + the 1400ms hold — a real user
+    // 40 frames/corner: EMA convergence + the 1400ms hold — a real user
     // simply holds until the UI advances (no frame budget on device).
     const engine = new GazeEngine();
     engine.startCalibration();
     let t = 0;
     for (let step = 0; step < 4; step++) {
       const [gx, gy, hx, hy] = CORNER_FEATURES[step];
-      for (let i = 0; i < 32; i++) {
+      for (let i = 0; i < 40; i++) {
         const jx = (i % 2 === 0 ? 0.04 : -0.04) * (0.5 + (i % 5) / 10);
         const jy = i % 3 === 0 ? 0.03 : -0.03;
         engine.calibrate({
@@ -181,12 +200,90 @@ describe("calibration robustness (real-device regression)", () => {
   });
 });
 
+describe("CRITICAL: calibration never advances without genuine gaze (Vivo regression)", () => {
+  it("staring at the camera (centered gaze) does NOT advance calibration — no timer", () => {
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    let t = 0;
+    let lastProgress = -1;
+    // 6 seconds of a perfectly stable, CENTERED face (looking at the camera,
+    // NOT at the corner) — the old bug advanced like a timer here.
+    for (let i = 0; i < 60; i++) {
+      const progress = engine.calibrate({ landmarks: face(0, 0, 0.5, 0.5), score: 1, t });
+      if (i === 0 || i === 30 || i === 59) lastProgress = progress!.progress;
+      t += 100;
+    }
+    expect(engine.isCalibrated).toBe(false);
+    expect(engine.isCalibrating).toBe(true); // still on point 1
+    expect(lastProgress).toBe(0); // ZERO progress the whole time
+  });
+
+  it("gaze toward the WRONG corner does not advance the current point", () => {
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    let t = 0;
+    // current corner = top-left; the user looks toward top-RIGHT instead
+    for (let i = 0; i < 30; i++) {
+      const progress = engine.calibrate({
+        landmarks: faceFromFeatures([-0.25, -0.2, 0.35, 0.35]), // TR features
+        score: 1,
+        t,
+      });
+      expect(progress!.progress).toBe(0);
+      t += 100;
+    }
+    expect(engine.isCalibrated).toBe(false);
+  });
+
+  it("gaze toward the target corner advances — the only accepted path", () => {
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    let t = 0;
+    let sawProgress = false;
+    for (let i = 0; i < 30; i++) {
+      const progress = engine.calibrate({
+        landmarks: faceFromFeatures(CORNER_FEATURES[0]), // TL features for TL
+        score: 1,
+        t,
+      });
+      if (progress!.progress > 0) sawProgress = true;
+      t += 100;
+    }
+    expect(sawProgress).toBe(true);
+  });
+
+  it("looking away halfway through a hold resets progress to zero", () => {
+    const engine = new GazeEngine();
+    engine.startCalibration();
+    let t = 0;
+    // hold correctly for 1000ms (progress ~0.71)
+    for (let i = 0; i < 10; i++) {
+      engine.calibrate({ landmarks: faceFromFeatures(CORNER_FEATURES[0]), score: 1, t });
+      t += 100;
+    }
+    // look away (centered gaze) for 1 second
+    for (let i = 0; i < 10; i++) {
+      const progress = engine.calibrate({ landmarks: face(0, 0, 0.5, 0.5), score: 1, t });
+      expect(progress!.progress).toBe(0); // resets — no residual progress
+      t += 100;
+    }
+    // hold correctly again → must start over (full 1400ms)
+    let completedAt = -1;
+    for (let i = 0; i < 30; i++) {
+      const progress = engine.calibrate({ landmarks: faceFromFeatures(CORNER_FEATURES[0]), score: 1, t });
+      if (progress!.progress >= 1) completedAt = i;
+      t += 100;
+    }
+    expect(completedAt).toBeGreaterThanOrEqual(13); // full hold required again
+  });
+});
+
 describe("gaze feature extraction and estimation", () => {
   it("A. centered gaze estimates a centered point after calibration", () => {
     const engine = calibratedEngine();
     // centered features = average of the 4 corner features
     const center: [number, number, number, number] = [0, 0.025, 0.475, 0.55];
-    const point = engine.estimate({ landmarks: faceFromFeatures(center), score: 1, t: 99999 });
+    const point = estimateSettled(engine, faceFromFeatures(center));
     expect(point).not.toBeNull();
     expect(point!.x).toBeGreaterThan(0.3);
     expect(point!.x).toBeLessThan(0.7);
@@ -197,11 +294,13 @@ describe("gaze feature extraction and estimation", () => {
 
   it("A. left/right/top/bottom gaze shifts the point correspondingly", () => {
     const engine = calibratedEngine();
-    const leftPoint = engine.estimate({ landmarks: faceFromFeatures([-0.3, 0, 0.475, 0.55]), score: 1, t: 99999 });
-    const rightPoint = engine.estimate({ landmarks: faceFromFeatures([0.3, 0, 0.475, 0.55]), score: 1, t: 99999 });
+    // RAW convention (proven transform): gx +x = user's left = screen-LEFT;
+    // gx -x = screen-RIGHT. gy -y = screen-TOP; gy +y = screen-BOTTOM.
+    const leftPoint = estimateSettled(engine, faceFromFeatures([0.3, 0, 0.475, 0.55]));
+    const rightPoint = estimateSettled(engine, faceFromFeatures([-0.3, 0, 0.475, 0.55]));
     expect(leftPoint!.x).toBeLessThan(rightPoint!.x);
-    const topPoint = engine.estimate({ landmarks: faceFromFeatures([0, -0.25, 0.475, 0.55]), score: 1, t: 99999 });
-    const bottomPoint = engine.estimate({ landmarks: faceFromFeatures([0, 0.25, 0.475, 0.55]), score: 1, t: 99999 });
+    const topPoint = estimateSettled(engine, faceFromFeatures([0, -0.25, 0.475, 0.55]));
+    const bottomPoint = estimateSettled(engine, faceFromFeatures([0, 0.25, 0.475, 0.55]));
     expect(topPoint!.y).toBeLessThan(bottomPoint!.y);
   });
 

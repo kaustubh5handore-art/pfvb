@@ -83,6 +83,16 @@ export interface GazeTuning {
    * alpha attenuates sway while real corner changes converge within ~4 frames.
    */
   smoothingAlpha: number;
+  /**
+   * Minimum iris-offset EVIDENCE toward the calibration corner (normalized by
+   * eye width). The eyes must actually rotate toward the corner.
+   */
+  calibrationMinGazeOffset: number;
+  /**
+   * Minimum head-translation EVIDENCE toward the corner (nose offset from
+   * frame center). Head-pointers may satisfy this instead of eye evidence.
+   */
+  calibrationMinHeadOffset: number;
   /** Per-eye iris offset beyond this (normalized by eye width) → low confidence. */
   maxIrisOffset: number;
   /** Horizontal (screen-space) distance beyond which the gaze "left" the target. */
@@ -96,6 +106,8 @@ export const DEFAULT_GAZE_TUNING: GazeTuning = {
   calibrationHoldMs: 1400,
   calibrationStableDrift: 0.06,
   smoothingAlpha: 0.25,
+  calibrationMinGazeOffset: 0.12,
+  calibrationMinHeadOffset: 0.12,
   maxIrisOffset: 0.5,
   targetLeaveRadius: 0.09,
 };
@@ -165,6 +177,51 @@ export function gazeConfidence(features: GazeFeatures, tuning: GazeTuning): numb
 function featureDistance(a: GazeFeatures, b: GazeFeatures): number {
   // Head translation weighted ×2 — head moves matter more than micro-saccades.
   return Math.hypot(a.gx - b.gx, a.gy - b.gy, (a.hx - b.hx) * 2, (a.hy - b.hy) * 2);
+}
+
+/**
+ * Direction of each screen corner in RAW camera coordinates.
+ *
+ * Proven transform (not guessed): the browser front camera delivers
+ * UNMIRRORED frames — like another person looking at the user — so the
+ * user's left side appears on the image's RIGHT (+x), and up is −y. Looking
+ * at the screen's top-left corner therefore rotates the eyes/head toward
+ * (+x, −y) in raw landmark space.
+ */
+export function cornerDirection(corner: CalibrationCorner): { dx: 1 | -1; dy: 1 | -1 } {
+  switch (corner) {
+    case "top-left":
+      return { dx: 1, dy: -1 };
+    case "top-right":
+      return { dx: -1, dy: -1 };
+    case "bottom-left":
+      return { dx: 1, dy: 1 };
+    case "bottom-right":
+      return { dx: -1, dy: 1 };
+  }
+}
+
+/**
+ * Genuine gaze/look EVIDENCE toward the calibration corner:
+ *  - EYE evidence: the iris offsets rotated toward the corner direction, or
+ *  - HEAD evidence: the nose translated into the corner's screen region
+ *    (head-pointers are legitimate users).
+ * Centered gaze (looking at the camera) satisfies NEITHER — calibration can
+ * never advance without the user actually looking toward the corner.
+ */
+export function isGazeTowardCorner(
+  features: GazeFeatures,
+  corner: CalibrationCorner,
+  tuning: GazeTuning
+): boolean {
+  const { dx, dy } = cornerDirection(corner);
+  const eyeEvidence =
+    features.gx * dx >= tuning.calibrationMinGazeOffset &&
+    features.gy * dy >= tuning.calibrationMinGazeOffset;
+  const headEvidence =
+    (features.hx - 0.5) * dx >= tuning.calibrationMinHeadOffset &&
+    (features.hy - 0.5) * dy >= tuning.calibrationMinHeadOffset;
+  return eyeEvidence || headEvidence;
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +357,19 @@ export class GazeEngine {
       return { step: this.calibrationStep, corner: CALIBRATION_CORNERS[this.calibrationStep], progress: 0 };
     }
     const features = this.smooth(raw);
+    // GENUINE GAZE EVIDENCE GATE: the corner hold may only run while the
+    // user's gaze/head is actually directed toward the CURRENT corner.
+    // Stability alone (e.g. staring at the ceiling with a still hand) must
+    // never advance calibration.
+    if (!isGazeTowardCorner(features, CALIBRATION_CORNERS[this.calibrationStep], this.tuning)) {
+      this.calibrationHoldStart = 0; // looking elsewhere — no progress at all
+      this.lastFeatures = features;
+      return {
+        step: this.calibrationStep,
+        corner: CALIBRATION_CORNERS[this.calibrationStep],
+        progress: 0,
+      };
+    }
     if (this.calibrationHoldStart === 0 || !this.lastFeatures) {
       this.calibrationHoldStart = input.t;
       this.lastFeatures = features;
