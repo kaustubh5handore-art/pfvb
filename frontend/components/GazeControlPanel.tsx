@@ -4,36 +4,36 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { readStoredSettings, useSettings } from "@/lib/settings";
 import {
-  createGazeController,
-  type GazeController,
-  type GazeStatus,
-} from "@/lib/control/gazeAdapter";
+  createPeekrGazeController,
+  type PeekrGazeController,
+  type PeekrGazeStatus,
+} from "@/lib/control/peekrGazeAdapter";
 
 /**
  * GazeControlPanel — minimal Control Status + calibration UI for gaze-dwell
- * control (Phase 3), shown in the Accessibility Center.
+ * control (Phase 3, Peekr engine), shown in the Accessibility Center.
  *
  * - Gated by `gazeControl` ALONE (Phase 1's `controlEnabled` governs the
  *   keyboard/pointer pipeline and is deliberately NOT a second gate here).
  *   When the setting is off there is no UI, no camera, and no inference.
- * - The camera starts ONLY on the explicit Start tap; every session begins
- *   with a 4-point in-memory calibration (never persisted). Stop, disabling
- *   the setting, unmount, and page-hidden all release/pause cleanly.
- * - Honest wording: this is browser/device gaze assistance for dwelling on
- *   large controls — not medical-grade eye tracking.
+ * - Estimation/calibration is Peekr's (camera + FaceMesh + ONNX worker +
+ *   9-point calibration fit); PFVB contributes the ownership gate, the
+ *   dwell/cooldown/re-arm state machine, and the control pipeline.
+ * - The camera starts ONLY on the explicit Start tap; Stop, disabling the
+ *   setting, unmount, and page-hidden all release/pause cleanly.
  * - Text-first status (no color-only signals) keeps reduced-motion, sensory
  *   calm, and screen-reader users fully informed.
  */
 export default function GazeControlPanel() {
   const [settings, update] = useSettings();
-  const [status, setStatus] = useState<GazeStatus>({ state: "off" });
+  const [status, setStatus] = useState<PeekrGazeStatus>({ state: "off" });
   const videoRef = useRef<HTMLVideoElement>(null);
-  const controllerRef = useRef<GazeController | null>(null);
+  const controllerRef = useRef<PeekrGazeController | null>(null);
 
   const enabled = settings.gazeControl === true;
 
   const makeController = useCallback(() => {
-    return createGazeController({
+    return createPeekrGazeController({
       video: videoRef.current as HTMLVideoElement,
       onStatus: (s) => setStatus(s),
       getEnabled: () => {
@@ -71,10 +71,15 @@ export default function GazeControlPanel() {
               ? "ERROR"
               : "OFF";
   const cornerDots: Record<string, { top: string; left: string }> = {
-    "top-left": { top: "8%", left: "6%" },
-    "top-right": { top: "8%", left: "94%" },
-    "bottom-left": { top: "92%", left: "6%" },
-    "bottom-right": { top: "92%", left: "94%" },
+    "top-left": { top: "10%", left: "10%" },
+    "top-center": { top: "10%", left: "50%" },
+    "top-right": { top: "10%", left: "90%" },
+    "center-left": { top: "50%", left: "10%" },
+    center: { top: "50%", left: "50%" },
+    "center-right": { top: "50%", left: "90%" },
+    "bottom-left": { top: "90%", left: "10%" },
+    "bottom-center": { top: "90%", left: "50%" },
+    "bottom-right": { top: "90%", left: "90%" },
   };
 
   return (
@@ -114,7 +119,7 @@ export default function GazeControlPanel() {
           )}
           {calibrating && status.calibration && (
             <p className="vb-hint" role="status">
-              Calibration {status.calibration.step + 1} of 4 — look at the{" "}
+              Calibration {status.calibration.step + 1} of 9 — look at the{" "}
               {status.calibration.corner.replace("-", " ")} corner ({Math.round(status.calibration.progress * 100)}%)
             </p>
           )}

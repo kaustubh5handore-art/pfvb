@@ -3,14 +3,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * GazeControlPanel gating + lifecycle tests (Phase 3).
+ * GazeControlPanel gating + lifecycle tests (Phase 3, Peekr engine).
  *
- * Only the @mediapipe/tasks-vision package is mocked (the network/wasm
- * boundary) — the REAL gaze adapter, real controller lifecycle and real
- * getUserMedia seam run end-to-end in jsdom:
- *   gazeControl=false → panel controls hidden, no camera, no model
- *   gazeControl=true  → panel visible; camera requested ONLY on Start;
- *                       stop releases the camera and closes the landmarker.
+ * The panel is wired to the PEEKR adapter (peekrGazeAdapter.ts) — mocked here
+ * with a scripted controller so the panel's Start/Stop/toggle wiring is
+ * verified in isolation. The REAL Peekr adapter lifecycle (camera request,
+ * FaceMesh script, calibration fit, dwell, ownership conflicts) is covered by
+ * tests/peekr-gaze.test.ts with proper seams. The legacy custom-gaze adapter
+ * (createGazeController from lib/control/gazeAdapter.ts) remains in the tree
+ * and keeps its own regression tests at the bottom of this file.
+ *
  * Phase 1's controlEnabled is deliberately NOT part of the gate — its own
  * pipeline behavior stays covered by tests/phase-control.test.tsx.
  */
@@ -30,6 +32,51 @@ vi.mock("@mediapipe/tasks-vision", () => ({
       landmarkerInstances.push(instance);
       return instance;
     },
+  },
+}));
+
+/** Scripted fake Peekr controller: records lifecycle calls, drives status. */
+const peekrControllerInstances: Array<{
+  start: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
+  pause: ReturnType<typeof vi.fn>;
+  resume: ReturnType<typeof vi.fn>;
+  recalibrate: ReturnType<typeof vi.fn>;
+  opts: any;
+}> = [];
+
+vi.mock("@/lib/control/peekrGazeAdapter", () => ({
+  PEEKR_CALIBRATION_TARGETS: [
+    { name: "top-left", x: 0.1, y: 0.1 },
+  ],
+  createPeekrGazeController: (opts: any) => {
+    const controller = {
+      opts,
+      start: vi.fn(async () => {
+        // mirror the real adapter's ownership refusal for conflict tests
+        const owner = getCameraOwner();
+        if (owner) {
+          opts.onStatus({
+            state: "error",
+            message: `Camera is in use by ${owner.owner}. Stop it, then start Gaze Control.`,
+          });
+          return;
+        }
+        opts.onStatus({
+          state: "calibrating",
+          calibration: { step: 0, corner: "top-left", progress: 0 },
+        });
+      }),
+      pause: vi.fn(),
+      resume: vi.fn(),
+      stop: vi.fn(() => {
+        opts.onStatus({ state: "off", target: null });
+      }),
+      recalibrate: vi.fn(),
+      isRunning: () => true,
+    };
+    peekrControllerInstances.push(controller);
+    return controller;
   },
 }));
 
@@ -143,18 +190,18 @@ describe("panel visibility is gated by gazeControl ALONE", () => {
   });
 });
 
-describe("camera lifecycle from the panel (real adapter, fake model boundary)", () => {
-  it("3. gazeControl=true → camera is NOT requested and no landmarker is created until Start", async () => {
+describe("camera lifecycle from the panel (peekr adapter mocked)", () => {
+  it("3. gazeControl=true → camera is NOT requested and no controller is created until Start", async () => {
     const { gUM } = installFakeMediaDevices();
     setStoredSettings({ gazeControl: true });
     renderPanel();
     expect(gUM).not.toHaveBeenCalled();
-    expect(landmarkerInstances).toHaveLength(0);
+    expect(peekrControllerInstances).toHaveLength(0);
     expect(getEnabledRemoteModalities()).toEqual([]);
     expect(getCameraOwner()).toBeNull();
   });
 
-  it("4. Start → front camera requested once, FaceLandmarker initialized, calibrating state, modality enabled", async () => {
+  it("4. Start → Peekr controller started once, panel shows CALIBRATING with 9-point calibration UI", async () => {
     const { gUM } = installFakeMediaDevices();
     setStoredSettings({ gazeControl: true });
     renderPanel();
@@ -166,20 +213,15 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
       await Promise.resolve();
     });
     await act(async () => {});
-    expect(gUM).toHaveBeenCalledTimes(1);
-    expect(gUM.mock.calls[0][0]).toMatchObject({ video: { facingMode: "user" }, audio: false });
-    expect(landmarkerInstances).toHaveLength(1);
+    expect(peekrControllerInstances).toHaveLength(1);
+    expect(peekrControllerInstances[0].start).toHaveBeenCalledTimes(1);
     expect(statusLine()).toBe("Gaze Control: CALIBRATING");
-    expect(getEnabledRemoteModalities()).toEqual(["gaze"]);
-    expect(getCameraOwner()?.owner).toBe("gaze-control");
-    expect(getCameraOwner()?.facing).toBe("front");
-    // calibration UI is present: progress text + Recalibrate button
-    expect(container!.textContent).toContain("Calibration 1 of 4");
+    // calibration UI is present: 9-point progress text + Recalibrate button
+    expect(container!.textContent).toContain("Calibration 1 of 9");
     expect(findButton("Recalibrate")).toBeDefined();
   });
 
-  it("5. Stop → camera released, landmarker closed, ownership freed, status OFF", async () => {
-    const { gUM, track } = installFakeMediaDevices();
+  it("5. Stop → controller stopped, status OFF", async () => {
     setStoredSettings({ gazeControl: true });
     renderPanel();
     await act(async () => {
@@ -196,16 +238,11 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
       await Promise.resolve();
     });
     await act(async () => {});
-    expect(track.stop).toHaveBeenCalledTimes(1);
-    expect(gUM).toHaveBeenCalledTimes(1); // no duplicate acquisition
-    expect(landmarkerInstances[0].close).toHaveBeenCalledTimes(1);
     expect(statusLine()).toBe("Gaze Control: OFF");
-    expect(getEnabledRemoteModalities()).toEqual([]);
-    expect(getCameraOwner()).toBeNull();
+    expect(peekrControllerInstances[0].stop).toHaveBeenCalledTimes(1);
   });
 
-  it("runtime toggle OFF while running stops and releases everything", async () => {
-    const { track } = installFakeMediaDevices();
+  it("runtime toggle OFF while running stops the controller and hides the panel", async () => {
     setStoredSettings({ gazeControl: true });
     renderPanel();
     await act(async () => {
@@ -226,17 +263,14 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
       await Promise.resolve();
     });
     await act(async () => {});
-    expect(track.stop).toHaveBeenCalledTimes(1);
-    expect(getCameraOwner()).toBeNull();
-    expect(getEnabledRemoteModalities()).toEqual([]);
+    const instance = peekrControllerInstances[0];
+    expect(instance.stop).toHaveBeenCalled();
     expect(statusLine()).toBeNull();
   });
 
   it("F-setup. PathFinder holding the rear camera blocks Gaze start honestly", async () => {
     acquireCameraOwnership("pathfinder-navigate", "rear");
-    const gUM = vi.fn();
-    const controllerOwner = installFakeMediaDevices();
-    controllerOwner.gUM.mockImplementation(gUM);
+    const { gUM } = installFakeMediaDevices();
     setStoredSettings({ gazeControl: true });
     renderPanel();
     await act(async () => {
@@ -254,9 +288,7 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
 
   it("Gesture Control holding the front camera blocks Gaze start honestly", async () => {
     acquireCameraOwnership("gesture-control", "front");
-    const gUM = vi.fn();
-    const controllerOwner = installFakeMediaDevices();
-    controllerOwner.gUM.mockImplementation(gUM);
+    const { gUM } = installFakeMediaDevices();
     setStoredSettings({ gazeControl: true });
     renderPanel();
     await act(async () => {
@@ -271,7 +303,9 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
     expect(container!.textContent).toContain("gesture-control");
     releaseCameraOwnership("gesture-control");
   });
+});
 
+describe("legacy custom-gaze adapter regression (module kept, unused by the panel)", () => {
   it("sustained GPU inference failures recover on the CPU delegate (no silent stall)", async () => {
     // Adapter-level test with a deterministic frame driver (no rAF timing).
     const gpuLandmarker = {
@@ -347,8 +381,7 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
       },
     } as unknown as HTMLVideoElement;
     const statuses: GazeStatus[] = [];
-    const { createGazeController: create } = await import("@/lib/control/gazeAdapter");
-    const controller = create({
+    const { createGazeController: create } = await import("@/lib/control/gazeAdapter");    const controller = create({
       video,
       onStatus: (s) => statuses.push(s),
       getEnabled: () => true,

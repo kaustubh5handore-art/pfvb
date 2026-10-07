@@ -13,6 +13,7 @@
     "@mediapipe/tasks-vision": "0.10.19",
     "geist": "^1.7.2",
     "next": "^14.2.35",
+    "peekr": "github:HugoFara/peekr#d3ea61e4a34ce9463d83979c286ba9a8712b514a",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "webeyetrack": "0.0.2"
