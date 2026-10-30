@@ -1,21 +1,5 @@
-/**
- * Returns the backend base URL for use at request time (NOT at module load
- * time). On localhost the Next.js proxy rewrites /api/* → Azure, so same-
- * origin ("") is correct. On Vercel/production the env var is used directly.
- *
- * IMPORTANT: always call this function inside each fetch call, never cache
- * it as a module-level constant, because the module is first evaluated
- * during SSR where window is undefined.
- */
-function getBackendUrl(): string {
-  if (
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
-  ) {
-    return "";
-  }
-  return process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
-}
+import { getBackendUrl } from "./backendUrl";
+export { getBackendUrl };
 
 export interface GuideServiceSummary {
   id: string;

@@ -3,6 +3,8 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 
+import { getBackendUrl } from "@/lib/backendUrl";
+
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
 import { LANG_TO_LOCALE } from "@/lib/languageLocale";
@@ -14,8 +16,6 @@ import { LANG_TO_LOCALE } from "@/lib/languageLocale";
  * the backend (Gemini); the read-out uses the standard voice pipeline.
  */
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
 
 export default function SimplifyPage() {
   const [language, setLanguage] = useState<Language>("english");
@@ -31,7 +31,7 @@ export default function SimplifyPage() {
     setSimple(null);
     try {
       const locale = LANG_TO_LOCALE[language];
-      const response = await fetch(`${BACKEND_URL}/api/simplify`, {
+      const response = await fetch(`${getBackendUrl()}/api/simplify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, language: locale.split("-")[0] }),

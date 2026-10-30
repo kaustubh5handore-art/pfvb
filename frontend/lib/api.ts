@@ -1,5 +1,4 @@
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+import { getBackendUrl } from "./backendUrl";
 
 export type Language = "hindi" | "marathi" | "tamil" | "english";
 
@@ -37,7 +36,7 @@ export async function analyzeFrame(
 ): Promise<AnalyzeResponse> {
   if (!imageBase64) throw new Error("Empty frame");
 
-  const response = await fetch(`${BACKEND_URL}/api/navigate/analyze`, {
+  const response = await fetch(`${getBackendUrl()}/api/navigate/analyze`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -56,7 +55,7 @@ export async function analyzeFrame(
 }
 
 export async function getStats(): Promise<ImpactStats> {
-  const response = await fetch(`${BACKEND_URL}/api/analytics/stats`, {
+  const response = await fetch(`${getBackendUrl()}/api/analytics/stats`, {
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new Error(`Backend error ${response.status}`);
@@ -65,7 +64,7 @@ export async function getStats(): Promise<ImpactStats> {
 
 export async function checkHealth(): Promise<boolean> {
   try {
-    const response = await fetch(`${BACKEND_URL}/api/health`, {
+    const response = await fetch(`${getBackendUrl()}/api/health`, {
       signal: AbortSignal.timeout(5000),
     });
     return response.ok;
@@ -92,7 +91,7 @@ export async function synthesizeSpeech(
   const cached = ttsCache.get(key);
   if (cached) return cached;
 
-  const response = await fetch(`${BACKEND_URL}/api/tts`, {
+  const response = await fetch(`${getBackendUrl()}/api/tts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, language }),
@@ -112,7 +111,7 @@ export async function synthesizeSpeech(
 /** Probe whether the cloud voice is available (backend 503 = not configured). */
 export async function cloudVoiceAvailable(): Promise<boolean> {
   try {
-    const response = await fetch(`${BACKEND_URL}/api/tts`, {
+    const response = await fetch(`${getBackendUrl()}/api/tts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "test", language: "hindi" }),

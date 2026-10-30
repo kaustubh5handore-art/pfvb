@@ -1,5 +1,4 @@
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+import { getBackendUrl } from "./backendUrl";
 
 export interface CurrencyResult {
   kind: string;
@@ -18,7 +17,7 @@ export async function identifyCurrency(
   form.append("file", file, "note.jpg");
   form.append("language", language);
   form.append("kind", "currency");
-  const response = await fetch(`${BACKEND_URL}/api/identify`, {
+  const response = await fetch(`${getBackendUrl()}/api/identify`, {
     method: "POST",
     body: form,
     signal: AbortSignal.timeout(45000),

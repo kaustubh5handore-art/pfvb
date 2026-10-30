@@ -1,13 +1,5 @@
-function getBackendUrl(): string {
-  if (
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
-  ) {
-    return "";
-  }
-  return process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
-}
-
+import { getBackendUrl } from "./backendUrl";
+export { getBackendUrl };
 
 // 45s rather than a shorter default: gemini-3.6-flash reasons internally
 // before responding on harder prompts (dense images, longer complaints),

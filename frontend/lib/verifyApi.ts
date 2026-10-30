@@ -1,5 +1,4 @@
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+import { getBackendUrl } from "./backendUrl";
 
 export interface FaceVerifyResult {
   same_person: boolean;
@@ -22,7 +21,7 @@ export async function verifyFace(
   const form = new FormData();
   form.append("enroll_image", dataUrlToBlob(enrollDataUrl), "enroll.jpg");
   form.append("current_image", dataUrlToBlob(currentDataUrl), "current.jpg");
-  const response = await fetch(`${BACKEND_URL}/api/verify/face`, {
+  const response = await fetch(`${getBackendUrl()}/api/verify/face`, {
     method: "POST",
     body: form,
     signal: AbortSignal.timeout(45000),
