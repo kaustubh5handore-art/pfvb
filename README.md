@@ -223,11 +223,16 @@ pfvb/
 │   ├── routers/
 │   │   ├── navigate.py           # POST /api/navigate/analyze
 │   │   ├── analytics.py          # GET /api/analytics/stats
+│   │   ├── tts.py                # POST /api/tts
 │   │   ├── guide.py              # GET /api/guide/services[/{id}], POST /api/guide/screen
 │   │   ├── ask.py                # POST /api/ask
 │   │   ├── document.py           # POST /api/document
-│   │   ├── grievance.py          # POST /api/grievance, GET /api/grievance/history
+│   │   ├── grievance.py          # POST /api/grievance, POST /api/grievance/history
+│   │   ├── session.py            # POST /api/session/init (Phase B credential)
 │   │   └── whatsapp.py           # POST /api/whatsapp/inbound
+│   │   ├── identify.py           # POST /api/identify (currency)
+│   │   ├── simplify.py           # POST /api/simplify
+│   │   └── verify.py             # POST /api/verify/face
 │   ├── services/
 │   │   ├── gemini_vision.py      # Gemini Vision (Navigate)
 │   │   ├── gemini_text.py        # Gemini text + document vision (Ask/Document/Grievance)
@@ -237,7 +242,9 @@ pfvb/
 │   │   ├── audio_convert.py      # ogg → wav for Bhashini
 │   │   ├── priority_queue.py     # Danger level detection (Navigate)
 │   │   ├── cache.py              # Redis + memory fallback (Navigate)
-│   │   └── db.py                 # Supabase: sessions/events + users/grievances
+│   │   ├── db.py                 # Supabase: sessions/events + users/grievances
+│   │   ├── guide_playbooks.py    # Curated Portal Guide step playbooks
+│   │   └── tts.py                # Sarvam cloud TTS (audio synthesis)
 │   ├── middleware/security.py    # Rate limiting, CORS, sanitisation, Twilio signature check
 │   ├── tests/test_navigate.py    # pytest suite
 │   └── requirements.txt
@@ -331,8 +338,13 @@ Response: `{ "guidance": "...", "risk_flag": "low" }`.
 //             "subject": "...", "formal_complaint_text": "...", "missing_information": [] }
 ```
 
-### `GET /api/grievance/history?session_id=...`
-Returns past grievances for that session/phone number, newest first.
+### `POST /api/grievance/history`
+Body: `{ "session_id": "<uuid>", "session_secret": "<secret>" }` — both
+halves of the session credential are required (a valid session_id with a
+wrong or missing secret is rejected with a generic 401). Returns past
+grievances for that session, newest first. It is a POST by security design:
+the credential travels in the body, never in access-logged URLs. See
+SECURITY_STATUS.md §6.
 
 ### `POST /api/whatsapp/inbound`
 Twilio webhook (signature-verified). Handles plain text, voice notes,
@@ -437,6 +449,28 @@ create table pfvb_grievances (
 cd backend
 pytest -v
 ```
+
+Frontend tests:
+
+```bash
+cd frontend
+npx vitest run
+npm run lint
+npm run build
+npm run a11y
+```
+
+### 6. CI
+
+A GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push
+and pull request. It has two jobs:
+
+- **backend** — installs `backend/requirements.txt` and runs `pytest -v`
+- **frontend** — installs with `npm ci`, then runs Vitest, lint, build, and
+  the accessibility check
+
+The workflow uses `contents: read` permissions and contains no deployment
+or publishing steps.
 
 ### Docker alternative
 

@@ -319,7 +319,7 @@ export default function JourneyPage() {
     } finally {
       setBusy(false);
     }
-  }, [destQuery, language, t, announce, resolveRoute]);
+  }, [destQuery, language, t, announce, resolveRoute, getBiasLocation]);
 
   const startTracking = useCallback(
     (r: JourneyRoute) => {
@@ -744,7 +744,7 @@ export default function JourneyPage() {
               )}
               {voiceLoopHeard && (
                 <p className="vb-hint">
-                  🎤 Heard: "{voiceLoopHeard}"
+                  🎤 Heard: &quot;{voiceLoopHeard}&quot;
                 </p>
               )}
             </div>

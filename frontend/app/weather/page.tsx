@@ -122,7 +122,7 @@ export default function WeatherPage() {
 
       <div className="vb-panel">
         <p className="vb-hint">
-          Today's weather at your location — spoken aloud for blind users, shown
+          Today&apos;s weather at your location — spoken aloud for blind users, shown
           as a big card for Deaf users, plus practical advice (umbrella, heat,
           storms). Weather data: Open-Meteo (free, no account).
         </p>

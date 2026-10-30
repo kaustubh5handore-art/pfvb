@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import AccessibilityPresets from "@/components/AccessibilityPresets";
 
@@ -12,18 +12,20 @@ import AccessibilityPresets from "@/components/AccessibilityPresets";
  */
 export default function AccessibilityOnboarding() {
   const [dismissed, setDismissed] = useState(false);
+  // The onboarding flag is client-only state: SSR renders the section and
+  // hydration settles it in an effect — reading localStorage DURING render
+  // made the first client render disagree with the server HTML (hydration
+  // text mismatch for returning users).
+  const [alreadyDone, setAlreadyDone] = useState(false);
+  useEffect(() => {
+    try {
+      setAlreadyDone(window.localStorage.getItem("pathfinder_onboarding") === "done");
+    } catch {
+      setAlreadyDone(false);
+    }
+  }, []);
 
-  if (dismissed) return null;
-
-  // Rendered only on the client; the flag is checked lazily so the very
-  // first visit shows it and later visits remember the dismissal.
-  let alreadyDone = false;
-  try {
-    alreadyDone = window.localStorage.getItem("pathfinder_onboarding") === "done";
-  } catch {
-    alreadyDone = false;
-  }
-  if (alreadyDone) return null;
+  if (dismissed || alreadyDone) return null;
 
   return (
     <section className="onboarding" aria-labelledby="onboarding-title">

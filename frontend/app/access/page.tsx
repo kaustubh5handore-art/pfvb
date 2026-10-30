@@ -271,7 +271,7 @@ export default function AccessPage() {
                 {lastMatch ? ` Last match: ${lastMatch}.` : ""}
               </p>
               <p className="vb-hint hud-meta" style={{ fontSize: "0.8em", opacity: 0.7 }}>
-                Raw transcript: "{lastHeard || "—"}"
+                Raw transcript: &quot;{lastHeard || "—"}&quot;
               </p>
               <button type="button" className="btn-secondary" onClick={announceMenu}>
                 🔁 Say the menu again

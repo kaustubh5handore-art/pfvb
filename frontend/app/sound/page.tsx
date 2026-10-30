@@ -107,7 +107,7 @@ export default function SoundPage() {
             </div>
             <p className="vb-hint">
               Live mic level — the alert fires when the bar jumps well above the
-              room's normal background.
+              room&apos;s normal background.
             </p>
 
             <div className="setting-row setting-col">

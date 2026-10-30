@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
-import { readDocument, DocumentResponse } from "@/lib/voicebridgeApi";
+import { documentErrorMessage, readDocument, DocumentResponse } from "@/lib/voicebridgeApi";
 import { documentResultKind } from "@/lib/dora/confidence";
 
 // P1: low-confidence readings show an honest retake hint (localized ×4).
@@ -42,7 +42,7 @@ export default function DocumentPage() {
         const retake = documentResultKind(res.confidence ?? "medium") === "retake";
         speak(res.guidance, retake ? "warning" : "normal");
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: unknown) => setError(documentErrorMessage(err, navigator.onLine)))
       .finally(() => setLoading(false));
   };
 

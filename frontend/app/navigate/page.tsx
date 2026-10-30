@@ -578,8 +578,8 @@ export default function NavigatePage() {
             style={{ width: "100%", fontSize: "0.8em", opacity: 0.7 }}
             aria-hidden="true"
           >
-            Recognizing in: {LANG_TO_LOCALE[language]} · Raw transcript: "
-            {lastHeard || "—"}"
+            Recognizing in: {LANG_TO_LOCALE[language]} · Raw transcript: &quot;
+            {lastHeard || "—"}&quot;
           </div>
         )}
       </section>

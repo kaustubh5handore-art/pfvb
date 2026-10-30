@@ -268,7 +268,7 @@ export default function DoraChat() {
             style={{ width: "100%", fontSize: "0.75em", opacity: 0.7 }}
           >
             Diagnostic (debug) · recognizer: {recognitionLocale(settings.primaryLanguage)} ·
-            raw transcript: "{lastHeard || "—"}"
+            raw transcript: &quot;{lastHeard || "—"}&quot;
           </div>
         )}
         <input

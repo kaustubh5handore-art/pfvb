@@ -1,29 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-/**
- * Offline indication — uses the browser's online/offline heuristic only
- * (no fake connectivity checks). When the device reports offline, tell
- * the user plainly what will and won't work: on-device tools (captions,
- * sound alerts, SOS dialer, reminders) keep working; AI and saved data
- * need the connection back.
- */
+const RECOVERY_DURATION_MS = 4000;
+
 export default function OfflineBanner() {
   const [offline, setOffline] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
+    const update = () => {
+      const isOffline = !navigator.onLine;
+      setOffline((was) => {
+        if (!isOffline && was) {
+          setShowRecovery(true);
+          if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
+          recoveryTimerRef.current = setTimeout(
+            () => setShowRecovery(false),
+            RECOVERY_DURATION_MS,
+          );
+        }
+        return isOffline;
+      });
+    };
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
+      if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
     };
   }, []);
 
-  if (!offline) return null;
+  if (!offline && !showRecovery) return null;
 
   return (
     <div
@@ -31,11 +42,11 @@ export default function OfflineBanner() {
       role="status"
       aria-live="polite"
     >
-      <span aria-hidden="true">📴</span>
+      <span aria-hidden="true">{offline ? "📴" : "✅"}</span>
       <span className="offline-banner-text">
-        You appear to be offline. On-device tools (captions, sound alerts,
-        SOS, reminders) still work — AI answers and saving need the
-        internet.
+        {offline
+          ? "You appear to be offline. On-device tools (captions, sound alerts, SOS, reminders) still work — AI answers and saving need the internet."
+          : "Your device is back online."}
       </span>
     </div>
   );

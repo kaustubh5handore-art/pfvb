@@ -111,6 +111,8 @@ def create_app() -> FastAPI:
     app.include_router(simplify.router)
     app.include_router(verify.router)
 
+    @app.get("/")
+    @app.get("/health")
     @app.get("/api/health")
     async def health() -> dict:
         return {"status": "ok", "service": "pfvb"}

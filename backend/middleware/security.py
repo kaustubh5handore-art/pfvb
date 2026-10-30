@@ -10,8 +10,12 @@ from twilio.request_validator import RequestValidator
 
 
 def _validated_ip(value: str) -> str | None:
-    """Canonical form of value if it parses as IPv4/IPv6, else None."""
+    """Canonical form of value if it parses as IPv4/IPv6 (stripping optional port), else None."""
     candidate = value.strip()
+    if candidate.startswith("[") and "]" in candidate:
+        candidate = candidate[1:candidate.index("]")]
+    elif ":" in candidate and candidate.count(":") == 1:
+        candidate = candidate.split(":", 1)[0]
     try:
         return str(ipaddress.ip_address(candidate))
     except ValueError:
@@ -26,23 +30,28 @@ def get_rate_limit_identity(request: Request) -> str:
     control, or user identification. It is a coarse abuse-control bucket key
     that an attacker can at worst rotate to dodge their own rate limits.
 
-    Source order, per the Phase A proxy-trust verification of Railway's edge:
-      1. X-Real-IP — Railway's edge always sets and always overwrites this
-         header, so a client-supplied value cannot survive to us. Still
-         validated, and ignored if malformed, so other deployments stay safe.
-      2. Rightmost VALID entry of X-Forwarded-For — the edge appends the real
+    Source order:
+      1. Under Azure App Service (detected via WEBSITE_SITE_NAME env var or
+         x-arr-log-id header), Azure ARR does NOT overwrite caller-supplied
+         X-Real-IP, but guarantees that the connecting client IP is appended as
+         the rightmost entry of X-Forwarded-For (with optional port). Thus behind
+         Azure, we prioritize the rightmost valid XFF entry directly.
+      2. Under Railway or standard environments, X-Real-IP is prioritized because
+         Railway's edge terminates TLS and overwrites X-Real-IP.
+      3. Rightmost VALID entry of X-Forwarded-For — the edge appends the real
          client as the last entry, so anything an attacker injects sits to the
          LEFT of it. The leftmost value is client-controlled: never use it.
-      3. Socket peer — the address that connected to us (the edge proxy IP in
-         production, shared by all clients; never attacker-chosen).
+      4. Socket peer — the address that connected to us.
 
     Malformed or hostile headers degrade to the next source and can never
     raise; only a validated IP (or the socket peer) is ever returned.
     """
-    for header_value in request.headers.getlist("x-real-ip"):
-        real_ip = _validated_ip(header_value)
-        if real_ip:
-            return real_ip
+    is_azure = bool(os.getenv("WEBSITE_SITE_NAME") or request.headers.get("x-arr-log-id"))
+    if not is_azure:
+        for header_value in request.headers.getlist("x-real-ip"):
+            real_ip = _validated_ip(header_value)
+            if real_ip:
+                return real_ip
 
     xff_entries: list[str] = []
     for header_value in request.headers.getlist("x-forwarded-for"):
@@ -51,6 +60,12 @@ def get_rate_limit_identity(request: Request) -> str:
         candidate = _validated_ip(entry)
         if candidate:
             return candidate
+
+    if is_azure:
+        for header_value in request.headers.getlist("x-real-ip"):
+            real_ip = _validated_ip(header_value)
+            if real_ip:
+                return real_ip
 
     if request.client and request.client.host:
         return request.client.host

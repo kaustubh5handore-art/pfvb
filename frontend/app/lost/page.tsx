@@ -100,16 +100,16 @@ export default function LostPage() {
           </a>
         </div>
         <p className="vb-hint">
-          Tip for blind users: Find My Device speaks the phone's location and
-          can make it ring loudly — ask Google Assistant "find my phone" on
+          Tip for blind users: Find My Device speaks the phone&apos;s location and
+          can make it ring loudly — ask Google Assistant &quot;find my phone&quot; on
           any signed-in device too.
         </p>
 
         <h3 className="guide-service-title">If someone finds my phone</h3>
         <p className="vb-hint">
           Save your name and a contact number. PFVB will then show a banner on
-          every page of this phone — <em>"This phone belongs to … — tap to
-          call"</em> — so an honest finder can return it. Saved in this
+          every page of this phone — <em>&quot;This phone belongs to … — tap to
+          call&quot;</em> — so an honest finder can return it. Saved in this
           browser only.
         </p>
 
@@ -123,7 +123,7 @@ export default function LostPage() {
             placeholder="e.g. Kaustubh"
             maxLength={40}
           />
-          <label htmlFor="lost-phone">Contact number (yours or family's)</label>
+          <label htmlFor="lost-phone">Contact number (yours or family&apos;s)</label>
           <input
             id="lost-phone"
             className="sos-input"
@@ -145,13 +145,13 @@ export default function LostPage() {
           </div>
           {saved && (
             <p className="vb-hint" role="status">
-              ✅ Saved — the "if found" banner now shows on every PFVB page of
+              ✅ Saved — the &quot;if found&quot; banner now shows on every PFVB page of
               this device.
             </p>
           )}
           {owner && !saved && (
             <p className="vb-hint" role="status">
-              Banner active: "This phone belongs to {owner.name}".
+              Banner active: &quot;This phone belongs to {owner.name}&quot;.
             </p>
           )}
         </div>

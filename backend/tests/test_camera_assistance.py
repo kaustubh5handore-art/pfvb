@@ -34,6 +34,23 @@ def test_camera_path_is_transient_by_construction():
             )
 
 
+def test_identify_rejects_non_jpeg_content_type():
+    """The identify endpoint accepts only JPEG — a PNG or text upload must
+    be rejected with 400 before any Gemini call is made."""
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    client = TestClient(app)
+    res = client.post(
+        "/api/identify",
+        files={"file": ("note.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        data={"language": "english", "kind": "currency"},
+    )
+    assert res.status_code == 400
+    assert "JPEG" in res.text
+
+
 def test_identify_response_fields_are_clamped():
     """The router clamps model-controlled fields before responding — a
     hostile model reply cannot inject unbounded data into the result."""
