@@ -1,5 +1,21 @@
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+/**
+ * Returns the backend base URL for use at request time (NOT at module load
+ * time). On localhost the Next.js proxy rewrites /api/* → Azure, so same-
+ * origin ("") is correct. On Vercel/production the env var is used directly.
+ *
+ * IMPORTANT: always call this function inside each fetch call, never cache
+ * it as a module-level constant, because the module is first evaluated
+ * during SSR where window is undefined.
+ */
+function getBackendUrl(): string {
+  if (
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+  ) {
+    return "";
+  }
+  return process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+}
 
 export interface GuideServiceSummary {
   id: string;
@@ -49,7 +65,7 @@ async function handle<T>(response: Response): Promise<T> {
 
 /** Service picker list — static playbooks, no AI call, works offline of Gemini. */
 export async function listGuideServices(): Promise<GuideServiceSummary[]> {
-  const response = await fetch(`${BACKEND_URL}/api/guide/services`, {
+  const response = await fetch(`${getBackendUrl()}/api/guide/services`, {
     signal: AbortSignal.timeout(10000),
   });
   return handle<GuideServiceSummary[]>(response);
@@ -60,7 +76,7 @@ export async function getGuideService(
   serviceId: string
 ): Promise<GuideServiceDetail> {
   const response = await fetch(
-    `${BACKEND_URL}/api/guide/services/${encodeURIComponent(serviceId)}`,
+    `${getBackendUrl()}/api/guide/services/${encodeURIComponent(serviceId)}`,
     { signal: AbortSignal.timeout(10000) }
   );
   return handle<GuideServiceDetail>(response);
@@ -74,9 +90,20 @@ export async function analyzePortalScreen(
   imageBase64: string,
   serviceId: string,
   language: string,
-  currentStep: number
+  currentStep: number,
+  signal?: AbortSignal
 ): Promise<ScreenAnalysis> {
-  const response = await fetch(`${BACKEND_URL}/api/guide/screen`, {
+  let requestSignal: AbortSignal;
+  if (signal) {
+    if (typeof AbortSignal.any === "function") {
+      requestSignal = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
+    } else {
+      requestSignal = signal;
+    }
+  } else {
+    requestSignal = AbortSignal.timeout(45000);
+  }
+  const response = await fetch(`${getBackendUrl()}/api/guide/screen`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -85,7 +112,7 @@ export async function analyzePortalScreen(
       language,
       current_step: currentStep,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: requestSignal,
   });
   return handle<ScreenAnalysis>(response);
 }

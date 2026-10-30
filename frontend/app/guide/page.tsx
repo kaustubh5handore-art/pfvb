@@ -29,10 +29,14 @@ function loadProgress(): Record<string, number> {
 function saveProgress(serviceId: string, step: number) {
   const all = loadProgress();
   all[serviceId] = step;
-  window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(all));
+  try {
+    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota or access errors
+  }
 }
 
-/** File/Blob → base64 (no prefix) for the /api/guide/screen JSON body. */
+/** File/Blob -> base64 (no prefix) for the /api/guide/screen JSON body. */
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -47,7 +51,7 @@ function blobToBase64(blob: Blob): Promise<string> {
 
 export default function GuidePage() {
   const [language, setLanguage] = useState<Language>("hindi");
-  const { speak, unlockSpeech } = useVoiceOutput(language);
+  const { speak, stopSpeaking, unlockSpeech } = useVoiceOutput(language);
 
   const [services, setServices] = useState<GuideServiceSummary[] | null>(null);
   const [service, setService] = useState<GuideServiceDetail | null>(null);
@@ -64,13 +68,52 @@ export default function GuidePage() {
   const [cameraOn, setCameraOn] = useState(false);
   const cameraStreamRef = useRef<MediaStream | null>(null);
 
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastSpokenRef = useRef<string>("");
+
   const currentStep = service ? progress[service.id] ?? 1 : 1;
 
   useEffect(() => {
     setProgress(loadProgress());
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+
     listGuideServices()
       .then(setServices)
       .catch((err: Error) => setServicesError(err.message));
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setScreenError(null);
+    };
+
+    const handleOffline = () => {
+      setIsOnline(false);
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+      setAnalyzing(false);
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -81,6 +124,12 @@ export default function GuidePage() {
 
   useEffect(() => () => stopCamera(), [stopCamera]);
 
+  /**
+   * Build the guidance text to speak for a given step number.
+   * Uses Hindi when language is "hindi" and Hindi fields exist;
+   * English text is used for "english" as well as Marathi/Tamil fallback
+   * until Gemini analysis provides dynamic native translations.
+   */
   const stepText = useCallback(
     (stepNumber: number): string => {
       if (!service) return "";
@@ -89,15 +138,15 @@ export default function GuidePage() {
       const useHindi = language === "hindi" && step.title_hi && step.detail_hi;
       const title = useHindi ? step.title_hi! : step.title;
       const detail = useHindi ? step.detail_hi! : step.detail;
-      // Playbooks carry English + Hindi text; Marathi/Tamil hear the English
-      // fallback until the Gemini analysis pass (which speaks natively).
       let text = `Step ${step.n}: ${title}. ${detail}`;
-      if (language === "english") text = `Step ${step.n}: ${title}. ${detail}`;
+      if (language === "hindi") {
+        text = `कदम ${step.n}: ${title}। ${detail}`;
+      }
       if (step.sensitive) {
         text +=
-          language === "english"
-            ? " Remember: type or upload this yourself. Never share OTPs or passwords with anyone, including PFVB."
-            : " याद रखें: यह स्वयं भरें या अपलोड करें। OTP या पासवर्ड किसी को न बताएँ, PFVB को भी नहीं।";
+          language === "hindi"
+            ? " याद रखें: यह स्वयं भरें या अपलोड करें। OTP या पासवर्ड किसी को न बताएँ, PFVB को भी नहीं।"
+            : " Remember: type or upload this yourself. Never share OTPs or passwords with anyone, including PFVB.";
       }
       return text;
     },
@@ -110,17 +159,18 @@ export default function GuidePage() {
       setAnalysis(null);
       setScreenError(null);
       setConfirmingSensitive(false);
+      lastSpokenRef.current = "";
       getGuideService(id)
         .then((detail) => {
           setService(detail);
           const saved = loadProgress()[id] ?? 1;
           const first = detail.steps.find((s) => s.n === saved) ?? detail.steps[0];
           const useHindi = language === "hindi" && first.title_hi;
-          speak(
-            (useHindi ? first.title_hi! : first.title) + ". " +
-              (useHindi ? first.detail_hi! : first.detail),
-            "normal",
-          );
+          const title = useHindi ? first.title_hi! : first.title;
+          const detailText = useHindi ? first.detail_hi! : first.detail;
+          const announcement = `${title}. ${detailText}`;
+          lastSpokenRef.current = announcement;
+          speak(announcement, "normal");
         })
         .catch((err: Error) => setServicesError(err.message));
     },
@@ -130,18 +180,48 @@ export default function GuidePage() {
   const speakAllSteps = useCallback(() => {
     if (!service) return;
     unlockSpeech();
-    speak(
-      service.steps
-        .map((s) => stepText(s.n))
-        .join(" ")
-        .slice(0, 4000),
-      "normal",
-    );
+    const text = service.steps
+      .map((s) => stepText(s.n))
+      .join(" ")
+      .slice(0, 4000);
+    lastSpokenRef.current = text;
+    speak(text, "normal");
   }, [service, speak, stepText, unlockSpeech]);
+
+  const readCurrentStep = useCallback(() => {
+    if (!service) return;
+    unlockSpeech();
+    const text = stepText(currentStep);
+    lastSpokenRef.current = text;
+    speak(text, "normal");
+  }, [service, currentStep, unlockSpeech, speak, stepText]);
+
+  const repeatInstruction = useCallback(() => {
+    if (!service) return;
+    unlockSpeech();
+    // If there is recent screen analysis, repeat that; otherwise repeat current step guidance
+    const text = analysis && lastSpokenRef.current ? lastSpokenRef.current : stepText(currentStep);
+    speak(text, "normal");
+  }, [service, analysis, currentStep, unlockSpeech, speak, stepText]);
 
   const analyzeCurrentScreen = useCallback(
     async (blob: Blob) => {
       if (!service) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setScreenError(
+          "Internet connection required for Voice Guidance screen analysis. Please check your connection."
+        );
+        return;
+      }
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const ac = new AbortController();
+      abortControllerRef.current = ac;
+
       setAnalyzing(true);
       setScreenError(null);
       setAnalysis(null);
@@ -152,25 +232,66 @@ export default function GuidePage() {
           imageBase64,
           service.id,
           language,
-          currentStep
+          currentStep,
+          ac.signal
         );
+        if (ac.signal.aborted) return;
         setAnalysis(result);
-        const toSpeak = [
-          result.screen_summary,
-          ...result.actions,
-          result.sensitive_warning,
-          result.next_step_hint,
-        ]
-          .filter(Boolean)
-          .join(" ");
-        speak(toSpeak, result.sensitive_warning ? "warning" : "normal");
+
+        if (!result || typeof result !== "object") return;
+        const summary =
+          typeof result.screen_summary === "string"
+            ? result.screen_summary.trim()
+            : "";
+        const actions = Array.isArray(result.actions)
+          ? result.actions.filter(
+              (a): a is string => typeof a === "string" && a.trim().length > 0
+            )
+          : [];
+        const warning =
+          typeof result.sensitive_warning === "string"
+            ? result.sensitive_warning.trim()
+            : "";
+        const hint =
+          typeof result.next_step_hint === "string"
+            ? result.next_step_hint.trim()
+            : "";
+
+        // Low confidence with no matched step / actions: do not speak fabricated information
+        if (
+          result.confidence === "low" &&
+          result.matched_step === 0 &&
+          actions.length === 0 &&
+          !summary
+        ) {
+          return;
+        }
+
+        const parts: string[] = [];
+        if (summary) parts.push(summary);
+        if (actions.length > 0) parts.push(...actions);
+        if (warning) parts.push(warning);
+        if (hint) parts.push(hint);
+        const toSpeak = parts.join(" ").trim();
+
+        if (!toSpeak) return;
+
+        // Deduplicate: avoid repeating identical guidance repeatedly
+        if (toSpeak === lastSpokenRef.current) return;
+        lastSpokenRef.current = toSpeak;
+
+        unlockSpeech();
+        speak(toSpeak, warning ? "warning" : "normal");
       } catch (err) {
+        if ((err as Error).name === "AbortError") return;
         setScreenError((err as Error).message);
       } finally {
-        setAnalyzing(false);
+        if (!ac.signal.aborted) {
+          setAnalyzing(false);
+        }
       }
     },
-    [service, language, currentStep, speak]
+    [service, language, currentStep, speak, unlockSpeech]
   );
 
   const onFilePicked = useCallback(
@@ -188,7 +309,6 @@ export default function GuidePage() {
       });
       cameraStreamRef.current = stream;
       setCameraOn(true);
-      // The <video> element mounts with cameraOn; attach the stream next tick.
       setTimeout(() => {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -209,7 +329,9 @@ export default function GuidePage() {
     canvas.getContext("2d")?.drawImage(video, 0, 0);
     stopCamera();
     await analyzeCurrentScreen(
-      await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.8))
+      await new Promise<Blob>((resolve) =>
+        canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.8)
+      )
     );
   }, [analyzeCurrentScreen, stopCamera]);
 
@@ -219,14 +341,18 @@ export default function GuidePage() {
     saveProgress(service.id, nextN);
     setProgress(loadProgress());
     setConfirmingSensitive(false);
-    speak(stepText(nextN), "normal");
+    const text = stepText(nextN);
+    lastSpokenRef.current = text;
+    speak(text, "normal");
   }, [service, currentStep, speak, stepText]);
 
   const backToServices = useCallback(() => {
+    stopSpeaking();
     setService(null);
     setAnalysis(null);
     setScreenError(null);
-  }, []);
+    lastSpokenRef.current = "";
+  }, [stopSpeaking]);
 
   return (
     <main>
@@ -238,6 +364,21 @@ export default function GuidePage() {
       </header>
 
       <div className="vb-panel">
+        {!isOnline && (
+          <div
+            className="vb-answer-box vb-warn"
+            role="alert"
+            data-testid="guide-offline-warning"
+            style={{ marginBottom: "1rem" }}
+          >
+            <strong>Internet connection required for Voice Guidance screen analysis.</strong>
+            <p>
+              Offline mode: Playbooks and voice guidance remain available. Screen analysis
+              requires an internet connection.
+            </p>
+          </div>
+        )}
+
         <p className="vb-hint">
           Pick a government service. PFVB walks you through it step by step, out
           loud. You can show PFVB the portal screen at any time and it will tell
@@ -248,14 +389,19 @@ export default function GuidePage() {
 
         {!service && (
           <section aria-label="Choose a service">
-            {servicesError && <div className="vb-answer-box vb-warn">{servicesError}</div>}
+            {servicesError && (
+              <div className="vb-answer-box vb-warn" role="alert">
+                {servicesError}
+              </div>
+            )}
             {!services && !servicesError && <p className="vb-hint">Loading services…</p>}
-            <div className="guide-service-grid">
+            <div className="guide-service-grid" data-testid="guide-service-grid">
               {services?.map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   className="guide-service-card"
+                  data-testid={`service-card-${s.id}`}
                   onClick={() => openService(s.id)}
                   aria-label={`${s.name}. ${s.total_steps} steps. ${s.description}`}
                 >
@@ -282,19 +428,43 @@ export default function GuidePage() {
               </p>
             </div>
 
-            <div className="guide-step-actions">
-              <button type="button" className="btn-primary" onClick={speakAllSteps}>
-                🔊 Speak all steps
+            {/* Multilingual Voice Assistant Controls */}
+            <div
+              className="guide-step-actions"
+              role="region"
+              aria-label="Voice Assistant Controls"
+            >
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={speakAllSteps}
+                aria-label="Read all steps"
+              >
+                🔊 Read all steps
               </button>
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => {
-                  unlockSpeech();
-                  speak(stepText(currentStep), "normal");
-                }}
+                onClick={readCurrentStep}
+                aria-label="Read current step"
               >
-                🔊 Speak current step
+                🔊 Read current step
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={repeatInstruction}
+                aria-label="Repeat instruction"
+              >
+                🔁 Repeat instruction
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={stopSpeaking}
+                aria-label="Stop speech"
+              >
+                ⏹ Stop speech
               </button>
             </div>
 
@@ -314,8 +484,8 @@ export default function GuidePage() {
                       {isDone ? "✓" : step.n}
                     </span>
                     <div>
-                      <h3>{step.title}</h3>
-                      <p>{step.detail}</p>
+                      <h3>{language === "hindi" && step.title_hi ? step.title_hi : step.title}</h3>
+                      <p>{language === "hindi" && step.detail_hi ? step.detail_hi : step.detail}</p>
                       {step.sensitive && (
                         <span className="guide-sensitive-badge">
                           🔒 Sensitive — you type/upload this yourself
@@ -337,13 +507,21 @@ export default function GuidePage() {
 
               {!cameraOn && (
                 <div className="guide-step-actions">
-                  <button type="button" className="btn-primary" onClick={startCamera}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={startCamera}
+                    disabled={!isOnline}
+                    aria-disabled={!isOnline}
+                  >
                     📷 Take a photo of the screen
                   </button>
                   <button
                     type="button"
                     className="btn-secondary"
                     onClick={() => fileInputRef.current?.click()}
+                    disabled={!isOnline}
+                    aria-disabled={!isOnline}
                   >
                     🖼 Upload a screenshot
                   </button>
@@ -353,6 +531,7 @@ export default function GuidePage() {
                     accept="image/jpeg,image/png,image/webp"
                     style={{ display: "none" }}
                     aria-label="Upload a screenshot of the portal"
+                    disabled={!isOnline}
                     onChange={(e) => void onFilePicked(e.target.files?.[0])}
                   />
                 </div>
@@ -362,7 +541,13 @@ export default function GuidePage() {
                 <div className="guide-camera">
                   <video ref={videoRef} playsInline muted className="guide-camera-video" />
                   <div className="guide-step-actions">
-                    <button type="button" className="btn-primary" onClick={capturePhoto}>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={capturePhoto}
+                      disabled={!isOnline}
+                      aria-disabled={!isOnline}
+                    >
                       Capture and analyse
                     </button>
                     <button type="button" className="btn-secondary" onClick={stopCamera}>
@@ -374,7 +559,9 @@ export default function GuidePage() {
 
               {analyzing && <p className="vb-hint" role="status">Reading the screen…</p>}
               {screenError && (
-                <div className="vb-answer-box vb-warn" role="alert">{screenError}</div>
+                <div className="vb-answer-box vb-warn" role="alert">
+                  {screenError}
+                </div>
               )}
 
               {analysis && (
@@ -443,6 +630,9 @@ export default function GuidePage() {
                         onClick={() => {
                           saveProgress(service.id, analysis.matched_step);
                           setProgress(loadProgress());
+                          const text = stepText(analysis.matched_step);
+                          lastSpokenRef.current = text;
+                          speak(text, "normal");
                         }}
                       >
                         Jump to step {analysis.matched_step}
