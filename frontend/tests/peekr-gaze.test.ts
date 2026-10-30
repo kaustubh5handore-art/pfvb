@@ -24,7 +24,7 @@ function makeFakePeekrCore() {
         listener({ output: { cpuData: [rawX, rawY] } })
       );
     },
-    initEyeTracking: vi.fn((config: { onReady: () => void; onGaze: (g: any) => void; video: any }) => {
+    initEyeTracking: vi.fn((config: { onReady: () => void; onGaze: (g: any) => void; onStream?: (s: unknown) => void; video: any }) => {
       // mirror the real core: register the gaze callback and attach a stream
       // to the video element PFVB passed in
       gazeListeners.push(config.onGaze);
@@ -32,6 +32,7 @@ function makeFakePeekrCore() {
       const stream = { getTracks: () => [track] };
       streams.push(stream);
       config.video.srcObject = stream;
+      config.onStream?.(stream); // Phase 12: core.js stream attribution
       config.onReady();
     }),
     runEyeTracking: vi.fn(),
@@ -50,6 +51,10 @@ function makeFakeVideo() {
 
 // Peekr's calibration mapping math (mirrors the vendored calibration.js —
 // MODEL_DIST_X = -270, MODEL_DIST_Y = 350), used by the real fitCalibration.
+// Phase 17.2: like the vendored original it maps into the LIVE viewport's px
+// space (it previously scaled by a flat 1000, which pushed the fitted bottom
+// row outside a 768px-tall window — now rejected by the in-viewport
+// acceptance invariant).
 const calibrationMath = {
   calculateCoefficients: (distToScreen: number) => ({
     coef_x: -270 / distToScreen,
@@ -65,8 +70,8 @@ const calibrationMath = {
     const coefX = -270 / distToScreen;
     const coefY = 350 / distToScreen;
     return [
-      (coefX * (rawX - 0.5) + xIntercept) * 1000,
-      (coefY * rawY + yIntercept) * 1000,
+      (coefX * (rawX - 0.5) + xIntercept) * window.innerWidth,
+      (coefY * rawY + yIntercept) * window.innerHeight,
     ];
   },
 };
@@ -230,6 +235,9 @@ describe("peekr adapter — calibration, fit, dwell, dispatch", () => {
         loadFaceMeshScript: async () => {},
         peekrCore: core,
         peekrCalibration: calibrationMath,
+        // Phase 16.2: synthetic frames have no transition period — the
+        // production settle window (1000ms) is pinned by dedicated tests.
+        calibrationSettleMs: 0,
         getFocusedGazeTargetId: (point) => {
           // deterministic target resolution: raw -x → ask, +x → navigate,
           // center band → none (matches the synthetic corner features)

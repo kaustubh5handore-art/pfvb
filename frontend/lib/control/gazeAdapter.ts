@@ -39,7 +39,7 @@
 
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
 
-import { dispatchControlEvent } from "./dispatch";
+import { dispatchControlEvent, disableRemoteModality, enableRemoteModality } from "./dispatch";
 import {
   GazeEngine,
   type GazeFrameInput,
@@ -52,11 +52,11 @@ import {
   releaseCameraOwnership,
 } from "./cameraOwnership";
 import { getControlTarget } from "./targets";
+import { activateDomControlTarget } from "./domTargets";
 import {
   makeControlEvent,
   type ControlEvent,
 } from "./types";
-import { setEnabledRemoteModalities } from "./dispatch";
 
 const WASM_URL =
   process.env.NEXT_PUBLIC_MEDIAPIPE_WASM_URL ??
@@ -80,6 +80,8 @@ export interface GazeStatus {
   calibration?: { step: number; corner: string; progress: number };
   /** Last gazed target label-ish id (changes only — never per-frame). */
   target?: string | null;
+  /** Phase 16: what happened to the last completed dwell (never silent). */
+  lastEvent?: string;
 }
 
 interface LandmarkerLike {
@@ -106,26 +108,52 @@ async function defaultLoadLandmarker(delegate: "GPU" | "CPU"): Promise<Landmarke
 
 export interface GazeIntentDeps {
   getFocusedGazeTargetId: (point: { x: number; y: number }) => string | null;
-  dispatch: (event: ControlEvent) => unknown;
+  dispatch: (event: ControlEvent) => { status?: string; reason?: string } | null | void;
+  /** Phase 16: native activation of a whitelisted DOM control (optional —
+   *  omitted → the pre-Phase-16 no-target behaviour is kept). */
+  activateDomTarget?: (id: string) => { activated: boolean; label?: string; reason?: string };
 }
 
 export interface GazeIntentOutcome {
   type: "dwell" | null;
   action: "dispatched" | "no-target" | "ignored";
   reason: string;
+  /** Phase 16: the gateway's own status/reason when a dispatch happened. */
+  dispatchStatus?: string;
+  dispatchReason?: string;
 }
 
 /**
  * Maps one dwell intent onto the existing control pipeline. Pure w.r.t. its
  * inputs (deps injected) so gating is deterministically testable:
- *  - unregistered/absent target → honest no-target no-op (never guessed)
- *  - registered target → makeControlEvent("gaze","dwell") → dispatch gateway
+ *  - unregistered/absent target → Phase 16 fall back to natively activating
+ *    the whitelisted DOM control under the dwell (same path as a mouse
+ *    click); with neither → honest no-target no-op (never guessed)
+ *  - registered target → makeControlEvent("gaze","dwell") → dispatch gateway,
+ *    with the gateway's own status/reason surfaced in the outcome
  */
 export function handleGazeIntent(
   intent: GazeIntent,
   deps: GazeIntentDeps
 ): GazeIntentOutcome {
   if (!intent.targetId || !getControlTarget(intent.targetId)) {
+    if (intent.targetId && deps.activateDomTarget) {
+      const activation = deps.activateDomTarget(intent.targetId);
+      if (activation.activated) {
+        return {
+          type: "dwell",
+          action: "dispatched",
+          reason: `dwell activated native control (${activation.label ?? intent.targetId})`,
+          dispatchStatus: "executed",
+          dispatchReason: "native DOM activation (same path as a mouse click)",
+        };
+      }
+      return {
+        type: "dwell",
+        action: "no-target",
+        reason: `dwell on "${intent.targetId}" — ${activation.reason ?? "not activatable"}`,
+      };
+    }
     return {
       type: "dwell",
       action: "no-target",
@@ -136,8 +164,15 @@ export function handleGazeIntent(
     target: { id: intent.targetId },
     confidence: intent.confidence,
   });
-  deps.dispatch(event);
-  return { type: "dwell", action: "dispatched", reason: "dispatched via gateway" };
+  const result = deps.dispatch(event);
+  return {
+    type: "dwell",
+    action: "dispatched",
+    reason: "dispatched via gateway",
+    ...(result && typeof result === "object" && "status" in result
+      ? { dispatchStatus: result.status ?? undefined, dispatchReason: result.reason ?? undefined }
+      : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -304,11 +339,12 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
       const outcome = handleGazeIntent(intent, {
         getFocusedGazeTargetId: () => intent.targetId,
         dispatch: (event) => dispatchControlEvent(event, { execute: true }),
+        activateDomTarget: activateDomControlTarget,
       });
       if (outcome.action === "dispatched") {
-        setStatus({ state: "running", target: intent.targetId });
+        setStatus({ state: "running", target: intent.targetId, lastEvent: outcome.reason });
       } else {
-        setStatus({ state: "running", target: null, message: outcome.reason });
+        setStatus({ state: "running", target: null, message: outcome.reason, lastEvent: outcome.reason });
       }
     } else if (targetId !== lastTarget) {
       setStatus({ state: "running", target: targetId });
@@ -356,7 +392,7 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
     landmarker = null;
     engine = null;
     releaseCameraOwnership(GAZE_OWNER);
-    setEnabledRemoteModalities([]);
+    disableRemoteModality("gaze"); // never clears another modality's entry
   };
 
   const onVisibility = () => {
@@ -420,7 +456,7 @@ export function createGazeController(opts: GazeControllerOptions): GazeControlle
         opts.video.srcObject = stream;
         await opts.video.play();
 
-        setEnabledRemoteModalities(["gaze"]);
+        enableRemoteModality("gaze");
 
         const loader = opts.loadLandmarker ?? defaultLoadLandmarker;
         landmarker = await loader("GPU");

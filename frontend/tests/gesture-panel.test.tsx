@@ -11,6 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *   gestureControl=false  → panel hidden, no camera, no model
  *   gestureControl=true   → panel visible; camera requested ONLY on Start;
  *                           stop releases the camera.
+ *   persistent inference failure → explicit DEGRADED state line (never a
+ *                           healthy ON) with a one-shot role="alert" message
+ *                           (Phase 10); the camera is never restarted.
  * Phase 1's controlEnabled is deliberately NOT part of the gate (it has no
  * user-facing toggle) — its own pipeline behavior stays covered by the
  * Phase 1 suite (tests/phase-control.test.tsx).
@@ -193,6 +196,136 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
     expect(getCameraOwner()).toBeNull();
   });
 
+  it("6. persistent inference failure renders DEGRADED (never a healthy ON) with a one-shot alert (Phase 10)", async () => {
+    const { gUM, track } = installFakeMediaDevices();
+    setStoredSettings({ gestureControl: true });
+    renderPanel();
+    // Fake rAF BEFORE start so the adapter's entire frame loop is driven
+    // deterministically (a real-rAF callback queued pre-fake would starve).
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
+    try {
+      const start = Array.from(container!.querySelectorAll("button")).find((b) => b.textContent === "Start")!;
+      await act(async () => {
+        start.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {});
+      expect(statusLine()).toBe("Gesture Control: ON");
+
+      // jsdom's video never reaches a usable readyState — force it so the
+      // real adapter's frame loop actually calls the (now-throwing) recognizer.
+      const video = container!.querySelector("video")!;
+      Object.defineProperty(video, "readyState", { configurable: true, get: () => 4 });
+      const instance = fakeRecognizerInstances[0] as unknown as {
+        recognizeForVideo: () => never;
+      };
+      instance.recognizeForVideo = () => {
+        throw new Error("GPU device lost");
+      };
+
+      for (let i = 0; i < 55; i++) {
+        await act(async () => {
+          vi.advanceTimersByTime(16);
+        });
+      }
+      expect(statusLine()).toBe("Gesture Control: DEGRADED"); // never a healthy ON
+      const alert = Array.from(container!.querySelectorAll("p")).find(
+        (p) => p.getAttribute("role") === "alert"
+      );
+      expect(alert?.textContent).toContain("keeps failing"); // announced assertively, once
+      // the camera stays open — failures never restart the pipeline
+      expect(gUM).toHaveBeenCalledTimes(1);
+      expect(track.stop).not.toHaveBeenCalled();
+      expect(Array.from(container!.querySelectorAll("button")).find((b) => b.textContent === "Start")!.disabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("7. unmount clears the frame-freeze watchdog interval (Phase 11 cleanup)", async () => {
+    installFakeMediaDevices();
+    setStoredSettings({ gestureControl: true });
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
+    try {
+      renderPanel();
+      const start = Array.from(container!.querySelectorAll("button")).find((b) => b.textContent === "Start")!;
+      await act(async () => {
+        start.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {});
+
+      // the single 500ms frame-freeze watchdog exists while running…
+      const idx = setIntervalSpy.mock.calls.findIndex(([, delay]) => delay === 500);
+      expect(idx).toBeGreaterThanOrEqual(0);
+      const handle = setIntervalSpy.mock.results[idx].value;
+      expect(handle).toBeDefined();
+
+      // …and the panel's unmount effect (controller.stop → releaseAll)
+      // cancels it: no timer may outlive the component.
+      act(() => {
+        root!.unmount();
+      });
+      root = null;
+      expect(clearIntervalSpy).toHaveBeenCalledWith(handle);
+      expect(statusLine()).toBeNull();
+    } finally {
+      setIntervalSpy.mockRestore();
+      clearIntervalSpy.mockRestore();
+    }
+  });
+
+  it("8. unmount cancels the pending rVFC frame callback (Phase 12 cleanup)", async () => {
+    installFakeMediaDevices();
+    setStoredSettings({ gestureControl: true });
+    renderPanel();
+    // give the panel's video element rVFC so the adapter runs in
+    // presented-frame mode (jsdom's element has none)
+    const video = container!.querySelector("video")!;
+    const callbacks = new Map<number, () => void>();
+    let nextHandle = 1;
+    const cancelSpy = vi.fn();
+    Object.assign(video, {
+      requestVideoFrameCallback: (cb: () => void) => {
+        const handle = nextHandle++;
+        callbacks.set(handle, cb);
+        return handle;
+      },
+      cancelVideoFrameCallback: (handle: number) => {
+        cancelSpy(handle);
+        callbacks.delete(handle);
+      },
+    });
+    try {
+      const start = Array.from(container!.querySelectorAll("button")).find(
+        (b) => b.textContent === "Start"
+      )!;
+      await act(async () => {
+        start.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {});
+      expect(callbacks.size).toBe(1); // the frame loop armed exactly one callback
+
+      // unmount → controller.stop → releaseAll cancels the handle
+      act(() => {
+        root!.unmount();
+      });
+      root = null;
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(callbacks.size).toBe(0); // no live frame callback outlives the component
+    } finally {
+      // (rVFC methods live on this container's video only — removed with it)
+    }
+  });
+
   it("toggling the setting OFF while running stops everything immediately", async () => {
     const { track } = installFakeMediaDevices();
     setStoredSettings({ gestureControl: true });
@@ -223,5 +356,21 @@ describe("camera lifecycle from the panel (real adapter, fake model boundary)", 
     expect(getEnabledRemoteModalities()).toEqual([]);
     expect(statusLine()).toBeNull(); // gated control area hidden again
     expect(container!.querySelector("button[data-start-button]")).toBeNull();
+  });
+
+  it("9. Phase 16: action buttons carry data-pfvb-control targets + honest default diagnostics lines", async () => {
+    installFakeMediaDevices();
+    setStoredSettings({ gestureControl: true });
+    renderPanel();
+    const byText = (t: string) =>
+      Array.from(container!.querySelectorAll("button")).find((b) => b.textContent === t);
+    // gaze dwell / pinch can resolve these — the root-cause fix for /settings
+    expect(byText("Start")?.getAttribute("data-pfvb-control")).toBe("gesture-start");
+    expect(byText("Pause")?.getAttribute("data-pfvb-control")).toBe("gesture-pause");
+    expect(byText("Stop")?.getAttribute("data-pfvb-control")).toBe("gesture-stop");
+    // diagnostics lines exist and default honestly ("—" until an intent happens)
+    const lastEvent = container!.querySelector('[data-testid="gesture-last-event"]');
+    expect(lastEvent?.textContent).toContain("Last event: —");
+    expect(container!.querySelector('[data-testid="gesture-counts"]')).toBeNull(); // no intents yet
   });
 });

@@ -12,6 +12,13 @@
  *     ESM bundle via `/* webpackIgnore: true *` — a static import pulls the
  *     package's Node entry (`createRequire`-based) into the webpack worker
  *     chunk, which webpack cannot parse as a browser module.
+ *
+ * FEED-NAME CONTRACT (Phase 16.1): session.run() feed keys MUST be the
+ * model's declared input names — `input1`, `input2`, `kps` (upstream parity).
+ * The main-thread payload key is `kpsTensor`; it is REMAPPED to `kps` here.
+ * onnxruntime-web validates feeds against the model and throws
+ * `input 'kps' is missing in 'feeds'.` on any mismatch, which would make
+ * every inference reply {error} and starve calibration of all samples.
  */
 const ORT_URL =
   (typeof self !== "undefined" && self.ORT_URL) ||
@@ -47,7 +54,11 @@ async function runInference(input1, input2, kps) {
   return onnxSession.run({
     input1: inputTensor1,
     input2: inputTensor2,
-    kpsTensor: kpsTensor,
+    // Phase 16.1 root-cause fix: the model's third input is named `kps`
+    // (upstream feeds `kps:`). Feeding `kpsTensor` made ORT throw
+    // "input 'kps' is missing in 'feeds'." on EVERY frame — the worker
+    // replied {error}, onGaze never fired, calibration never advanced.
+    kps: kpsTensor,
   });
 }
 

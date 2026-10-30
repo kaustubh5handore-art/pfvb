@@ -27,11 +27,16 @@ interface QueuedAlert {
   text: string;
   roman?: string;
   dangerLevel: DangerLevel;
+  /** Phase 17.1: invoked when this alert FINISHES speaking (or can never
+   *  speak: dropped, unsupported, cancelled). Lets callers pace UI (e.g.
+   *  calibration targets) on real speech completion instead of guessing. */
+  onEnd?: () => void;
 }
 
 interface QueuedUtterance {
   utterance: SpeechSynthesisUtterance;
   dangerLevel: DangerLevel;
+  onEnd?: () => void;
 }
 
 // Voice scoring/selection lives in lib/voiceSelect.ts — the single shared
@@ -112,8 +117,14 @@ export function useVoiceOutput(
     }
     currentLevelRef.current = next.dangerLevel;
     setSpeaking(true);
-    next.utterance.onend = () => speakNext();
-    next.utterance.onerror = () => speakNext();
+    next.utterance.onend = () => {
+      next.onEnd?.();
+      speakNext();
+    };
+    next.utterance.onerror = () => {
+      next.onEnd?.();
+      speakNext();
+    };
     window.speechSynthesis.speak(next.utterance);
   }, []);
 
@@ -176,36 +187,52 @@ export function useVoiceOutput(
       const utterance = buildUtterance(alert);
       currentLevelRef.current = alert.dangerLevel;
       setSpeaking(true);
-      utterance.onend = () => speakNext();
-      utterance.onerror = () => speakNext();
+      utterance.onend = () => {
+        alert.onEnd?.();
+        speakNext();
+      };
+      utterance.onerror = () => {
+        alert.onEnd?.();
+        speakNext();
+      };
       window.speechSynthesis.speak(utterance);
     },
     [buildUtterance, speakNext]
   );
 
   const speak = useCallback(
-    (text: string, dangerLevel: DangerLevel, roman?: string) => {
+    (text: string, dangerLevel: DangerLevel, roman?: string, onEnd?: () => void) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) {
+        // Nothing will ever speak this (no TTS / empty text): signal completion
+        // immediately so speech-paced callers (Phase 17.1 calibration) never
+        // wait forever for an event that can never arrive (T6).
+        onEnd?.();
         return;
       }
 
       // CRITICAL interrupts everything else instantly.
       if (dangerLevel === "critical") {
+        // Dropped utterances never fire their onEnd (they were NOT spoken —
+        // firing would falsely signal completion). Speech-paced callers rely
+        // on their own timeout fallback for this case.
         queueRef.current = [];
         // Chrome drops utterances spoken in the same tick as cancel() —
         // defer the replacement slightly.
         window.speechSynthesis.cancel();
-        window.setTimeout(() => speakNow({ text, roman, dangerLevel }), 60);
+        window.setTimeout(() => speakNow({ text, roman, dangerLevel, onEnd }), 60);
         return;
       }
 
       // CLEAR is only worth speaking when there is nothing pending.
       const queueEmpty =
         queueRef.current.length === 0 && !window.speechSynthesis.speaking;
-      if (dangerLevel === "clear" && !queueEmpty) return;
+      if (dangerLevel === "clear" && !queueEmpty) {
+        onEnd?.(); // dropped: signal immediately (never spoken)
+        return;
+      }
 
       const utterance = buildUtterance({ text, roman, dangerLevel });
-      queueRef.current.push({ utterance, dangerLevel });
+      queueRef.current.push({ utterance, dangerLevel, onEnd });
       queueRef.current.sort(
         (a, b) => PRIORITY_RANK[a.dangerLevel] - PRIORITY_RANK[b.dangerLevel]
       );
@@ -219,12 +246,29 @@ export function useVoiceOutput(
 
   const stopSpeaking = useCallback(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      // Dropped (never-spoken) utterances fire their onEnd here so any
+      // speech-paced caller (Phase 17.1 calibration) unblocks immediately
+      // instead of waiting out its timeout for a completion that the
+      // cancelled queue can no longer deliver.
+      const dropped = queueRef.current;
       queueRef.current = [];
       window.speechSynthesis.cancel();
+      for (const item of dropped) item.onEnd?.();
       currentLevelRef.current = "clear";
       setSpeaking(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOffline = () => {
+      stopSpeaking();
+    };
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [stopSpeaking]);
 
   /** Speak a near-silent utterance from a user gesture to unlock mobile TTS. */
   const unlockSpeech = useCallback(() => {

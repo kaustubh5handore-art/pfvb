@@ -4,10 +4,46 @@
  *   HugoFara/peekr @ d3ea61e4a34ce9463d83979c286ba9a8712b514a (src/eyetracking.js)
  *   MIT License © 2025 AryamanTaore
  *
- * The ONLY deviation from upstream: FaceMesh asset resolution. Upstream used
- * Vite's `import.meta.env.BASE_URL` (Vite-only, crashes under Next.js/webpack)
- * to locate the legacy face_mesh assets. PFVB loads them from the version-
- * locked jsDelivr CDN mirror of the exact installed npm package instead.
+ * The deviations from upstream (Phase 12/T5 — stop/restart hardening):
+ *  1. FaceMesh asset resolution (original deviation). Upstream used Vite's
+ *     `import.meta.env.BASE_URL` (Vite-only, crashes under Next.js/webpack)
+ *     to locate the legacy face_mesh assets. PFVB loads them from the
+ *     version-locked jsDelivr CDN mirror of the exact installed npm package.
+ *  2. `createWorker` REBINDS onmessage (and replays model readiness) when a
+ *     worker already exists. Upstream returned the cached worker without
+ *     updating callbacks — the worker posts `modelLoaded` only once, so a
+ *     second init's onReady never fired and every gaze RESTART hit the 30s
+ *     init timeout.
+ *  3. `startInference` uses a generation token so stop-in-flight (a `send()`
+ *     awaiting while stop resets the loop) can never re-arm a second rAF
+ *     chain alongside the new run — upstream could double the pump.
+ *  4. The video `play` listener is replaced, not stacked, across restarts.
+ *  5. The worker bridge is SERIALIZING and generation-fenced: at most one
+ *     inference request is in flight (the newest queued payload wins), and a
+ *     response is delivered only while its submission generation is still
+ *     current. Upstream posted a worker message per FaceMesh result while the
+ *     worker's async onmessage awaited `session.run` concurrently — ORT may
+ *     complete those runs out of submission order and neither the worker nor
+ *     the result object carries any frame identity, so an older frame's gaze
+ *     could land after a newer one's; a response in flight across
+ *     stop/pause/restart could also be delivered into the NEXT run's
+ *     calibration or dwell. Serialization makes ordering structural; the
+ *     generation tag (captured from the pump token at SUBMISSION time, i.e.
+ *     tied to the send() that snapshotted the frame) fences cross-run
+ *     delivery without fabricating frame identity the model can't provide.
+ *  6. A rejected `faceMesh.send` is caught: upstream's un-awaited rejection
+ *     was an unhandled promise rejection that silently killed the rAF pump
+ *     after the first failure. PFVB retries up to 5 consecutive failures
+ *     (each skips one frame) and then stops the pump — the adapter's
+ *     stale-gaze watchdog reports the honest degraded state. The first
+ *     failure is logged once; a success resets the budget.
+ *  7. An OPTIONAL `onFace` callback (Phase 17) reports a lightweight face
+ *     bounding box — normalized selfie-mode center + size, or `null` when
+ *     no face is present — derived from the SAME FaceMesh landmarks this
+ *     module already computes. It exists solely for PFVB's local
+ *     face-positioning guidance; no landmarks, pixels, or images leave
+ *     this function, and nothing is stored or transmitted. When `onFace`
+ *     is not provided, upstream behavior is byte-for-byte preserved.
  */
 // `@mediapipe/face_mesh` is loaded via a classic <script> tag (it's a frozen
 // pre-2022 IIFE that attaches `FaceMesh` to the global; its package.json
@@ -23,7 +59,23 @@ const FACE_MESH_ASSETS_URL =
 
 let rafId;
 let continueProcessing = false;
+let inferenceGeneration = 0;  // PFVB: invalidates in-flight pump chains (deviation 3)
 let eyeTrackingWorker = null;  // ✅ Track current worker instance
+let modelReady = false;  // PFVB: worker model readiness is one-shot per worker (deviation 2)
+const pendingModelReady = [];  // PFVB: onReady callbacks waiting for modelLoaded
+let onPlayHandler = null;  // PFVB: replaced across restarts, never stacked (deviation 4)
+// PFVB (deviation 5): one in-flight worker request + newest-wins queue.
+let workerBusy = false;
+let inFlightGeneration = 0;
+let pendingWorkerPost = null;
+let currentOnGaze = null;
+// PFVB (deviation 7): optional face-bbox callback for local positioning
+// guidance — receives a normalized selfie-mode box or null (no face).
+let currentOnFace = null;
+let currentOnDiagnostic = null;
+// PFVB (deviation 6): bounded recovery for rejected faceMesh.send() calls.
+let sendFailures = 0;
+const SEND_FAILURE_LIMIT = 5;
 let inputVideo;
 let faceMesh;
 let leftEyeCanvas;
@@ -31,26 +83,57 @@ let rightEyeCanvas;
 let leftEyectx;
 let rightEyectx;
 
-export function createWorker(onGazeCallback, onModelReady = null) {
-  if (eyeTrackingWorker) return eyeTrackingWorker;
+function postToWorker(payload, generation) {
+  workerBusy = true;
+  inFlightGeneration = generation;
+  eyeTrackingWorker.postMessage(payload);
+}
 
-  eyeTrackingWorker = new Worker(
-    new URL('./worker.js', import.meta.url),
-    { type: 'module' }
-  );
+function flushPendingWorkerPost() {
+  if (workerBusy || !pendingWorkerPost) return;
+  const next = pendingWorkerPost;
+  pendingWorkerPost = null;
+  // A queued payload from a dead generation is stale by definition — drop it
+  // instead of resurrecting the old run's frame in the new one.
+  if (next.generation !== inferenceGeneration) return;
+  postToWorker(next.payload, next.generation);
+}
 
+function settleWorkerResponse(data) {
+  const wasBusy = workerBusy;
+  const genInFlight = inFlightGeneration;
+  workerBusy = false;
+  // Deliver only results whose submission generation is STILL current — a
+  // response in flight across stop/pause/restart must not reach the rebound
+  // onGaze of the newer run (it would feed the new calibration/dwell with
+  // the old run's coordinates). Spurious messages with nothing in flight are
+  // unattributable and dropped.
+  if (wasBusy && data && genInFlight === inferenceGeneration && currentOnGaze) {
+    currentOnGaze(data);
+  }
+  flushPendingWorkerPost();
+}
+
+function bindWorkerHandlers(onGazeCallback) {
+  // PFVB (deviation 5): the settle path needs the LATEST rebound callback.
+  currentOnGaze = onGazeCallback;
   eyeTrackingWorker.onmessage = (e) => {
     const { type, error, ...data } = e.data;
 
     if (error) {
       console.error("Worker error:", error);
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "worker-error", error });
+      settleWorkerResponse(null); // an error still frees the in-flight slot
       return;
     }
 
     // Handle model lifecycle messages
     if (type === "modelLoaded") {
       console.log(`ℹ️ Received "modelLoaded" from worker`);
-      if (onModelReady) onModelReady();
+      modelReady = true;
+      // PFVB: flush every init that is (or was) waiting on readiness —
+      // restarts bind after the single modelLoaded has already fired.
+      while (pendingModelReady.length > 0) pendingModelReady.shift()();
       return;
     }
 
@@ -60,21 +143,62 @@ export function createWorker(onGazeCallback, onModelReady = null) {
     }
 
     // All other messages are gaze updates
-    if (onGazeCallback) onGazeCallback(data);
+    settleWorkerResponse(data);
   };
+}
+
+export function createWorker(onGazeCallback, onModelReady = null) {
+  if (eyeTrackingWorker) {
+    // PFVB (deviation 2): rebind for a RESTART — same worker, new callbacks.
+    if (onModelReady) {
+      if (modelReady) onModelReady();  // model already loaded: ready NOW
+      else pendingModelReady.push(onModelReady);
+    }
+    bindWorkerHandlers(onGazeCallback);
+    return eyeTrackingWorker;
+  }
+
+  eyeTrackingWorker = new Worker(
+    new URL('./worker.js', import.meta.url),
+    { type: 'module' }
+  );
+
+  bindWorkerHandlers(onGazeCallback);
+  if (onModelReady) pendingModelReady.push(onModelReady);
 
   return eyeTrackingWorker;
 }
 
-export function setupFaceMesh(video, onReady, onGaze, leftCanvas = null, rightCanvas = null) {
+export function setupFaceMesh(video, onReady, onGaze, leftCanvas = null, rightCanvas = null, onFace = null, onDiagnostic = null) {
   inputVideo = video;
+  // PFVB (deviation 7): rebind across restarts like onGaze — a dead run's
+  // callback must never receive the new run's face boxes.
+  currentOnFace = onFace;
+  currentOnDiagnostic = onDiagnostic;
+
+  // PFVB (deviations 5/6): a re-init starts from a clean transport — the
+  // generation bump makes any request still in flight from the previous init
+  // undeliverable, the wedged slot is released, and the send-failure budget
+  // resets. Everything pending from the old init is stale by definition.
+  inferenceGeneration++;
+  workerBusy = false;
+  pendingWorkerPost = null;
+  sendFailures = 0;
   
-  // Initialize canvas elements if provided
+  // Initialize canvas elements if provided, or create fallbacks
   if (leftCanvas && rightCanvas) {
     leftEyeCanvas = leftCanvas;
     rightEyeCanvas = rightCanvas;
-    leftEyectx = leftEyeCanvas.getContext("2d", { willReadFrequently: true });
-    rightEyectx = rightEyeCanvas.getContext("2d", { willReadFrequently: true });
+  }
+  try {
+    if (leftEyeCanvas && typeof leftEyeCanvas.getContext === "function") {
+      leftEyectx = leftEyeCanvas.getContext("2d", { willReadFrequently: true });
+    }
+    if (rightEyeCanvas && typeof rightEyeCanvas.getContext === "function") {
+      rightEyectx = rightEyeCanvas.getContext("2d", { willReadFrequently: true });
+    }
+  } catch {
+    /* jsdom without canvas package */
   }
   
   eyeTrackingWorker = createWorker(onGaze, () => {
@@ -82,7 +206,11 @@ export function setupFaceMesh(video, onReady, onGaze, leftCanvas = null, rightCa
     if (onReady) onReady();
   });
   
-  faceMesh = new FaceMesh({
+  const FaceMeshClass = (typeof globalThis !== "undefined" && globalThis.FaceMesh) || FaceMesh;
+  if (!FaceMeshClass) {
+    throw new Error("MediaPipe FaceMesh constructor is not available on globalThis");
+  }
+  faceMesh = new FaceMeshClass({
     locateFile: (file) => `${FACE_MESH_ASSETS_URL}${file}`,
   });
   
@@ -96,20 +224,65 @@ export function setupFaceMesh(video, onReady, onGaze, leftCanvas = null, rightCa
   
   faceMesh.onResults(onResultsFaceMesh);
   
-  inputVideo.addEventListener("play", () => {
+  // PFVB (deviation 4): replace, never stack — each restart re-runs
+  // setupFaceMesh on the SAME element.
+  if (onPlayHandler) inputVideo.removeEventListener("play", onPlayHandler);
+  onPlayHandler = () => {
     continueProcessing = true;
-  });
+  };
+  inputVideo.addEventListener("play", onPlayHandler);
 }
 
 export function startInference() {
   continueProcessing = true;
+  // PFVB (deviation 3): a stop() during an awaited send() must not let the
+  // old chain re-arm alongside this new one — one pump per generation.
+  const generation = ++inferenceGeneration;
     
   async function run() {
-    if (!continueProcessing) return;
+    if (!continueProcessing || generation !== inferenceGeneration) return;
     
-    await faceMesh.send({ image: inputVideo });
+    // Gate: ensure real video element is ready before sending to FaceMesh
+    if (
+      inputVideo &&
+      typeof inputVideo.readyState === "number" &&
+      inputVideo.readyState < 2
+    ) {
+      if (inputVideo.paused) {
+        try {
+          const playPromise = inputVideo.play();
+          if (playPromise && typeof playPromise.catch === "function") {
+            playPromise.catch(() => {});
+          }
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (!continueProcessing || generation !== inferenceGeneration) return;
+      rafId = requestAnimationFrame(run);
+      return;
+    }
+
+    try {
+      await faceMesh.send({ image: inputVideo });
+      sendFailures = 0; // PFVB (deviation 6): a good frame clears the budget
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "mesh-frame" });
+    } catch (err) {
+      // PFVB (deviation 6): a rejected send must neither become an unhandled
+      // rejection nor kill the pump without a trace. Transient failures skip
+      // the frame; a hard failure stops the pump so the adapter's stale-gaze
+      // watchdog reports the honest degraded state.
+      sendFailures += 1;
+      if (sendFailures === 1) console.error("FaceMesh.send failed:", err);
+      if (sendFailures >= SEND_FAILURE_LIMIT) {
+        continueProcessing = false;
+        return;
+      }
+    }
     
-    // Schedule next frame
+    // Re-check AFTER the await: stop()/restart may have invalidated this
+    // chain while send() was in flight — never re-arm a dead generation.
+    if (!continueProcessing || generation !== inferenceGeneration) return;
     rafId = requestAnimationFrame(run);
   }
     
@@ -118,6 +291,7 @@ export function startInference() {
       
 export function stopInference() {
   continueProcessing = false;
+  inferenceGeneration++;  // PFVB: invalidate any chain awaiting send()
   
   if (rafId !== null) {
     cancelAnimationFrame(rafId);
@@ -127,10 +301,35 @@ export function stopInference() {
       
 
 function onResultsFaceMesh(results) {
-  if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0)
+  if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+    // PFVB (deviation 7): absence is evidence too — local positioning
+    // guidance needs the no-face signal (only when onFace was provided).
+    if (currentOnFace) currentOnFace(null);
+    if (currentOnDiagnostic) currentOnDiagnostic({ kind: "face-detected", count: 0 });
     return;
+  }
+  if (currentOnDiagnostic) currentOnDiagnostic({ kind: "face-detected", count: results.multiFaceLandmarks.length });
 
   const landmarks = results.multiFaceLandmarks[0];
+  // PFVB (deviation 7): one cheap pass over the landmarks this module
+  // already holds → a normalized selfie-mode bbox (center + size). Landmark
+  // coordinates never leave this function; the box is in-memory only.
+  if (currentOnFace) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < landmarks.length; i++) {
+      const p = landmarks[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    currentOnFace({
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      width: maxX - minX,
+      height: maxY - minY,
+    });
+  }
   const w = inputVideo.videoWidth;
   const h = inputVideo.videoHeight;
 
@@ -151,17 +350,13 @@ function onResultsFaceMesh(results) {
     height / h,
   ];
 
-  leftEyectx.drawImage(
-    inputVideo,
-    Math.max(0, w - ulx - width),
-    Math.max(0, uly),
-    Math.max(0, width),
-    Math.max(0, height),
-    0,
-    0,
-    128,
-    128
-  );
+  if (leftEyectx && width > 0 && height > 0) {
+    const srcLX = Math.max(0, Math.min(w - 1, w - ulx - width));
+    const srcLY = Math.max(0, Math.min(h - 1, uly));
+    const srcLW = Math.max(1, Math.min(width, w - srcLX));
+    const srcLH = Math.max(1, Math.min(height, h - srcLY));
+    leftEyectx.drawImage(inputVideo, srcLX, srcLY, srcLW, srcLH, 0, 0, 128, 128);
+  }
 
   // RIGHT EYE
   [ulx, uly, width, height] = convertToYolo(rightEyeCoor, w, h);
@@ -172,17 +367,13 @@ function onResultsFaceMesh(results) {
     height / h
   );
 
-  rightEyectx.drawImage(
-    inputVideo,
-    Math.max(0, w - ulx - width),
-    Math.max(0, uly),
-    Math.max(0, width),
-    Math.max(0, height),
-    0,
-    0,
-    128,
-    128
-  );
+  if (rightEyectx && width > 0 && height > 0) {
+    const srcRX = Math.max(0, Math.min(w - 1, w - ulx - width));
+    const srcRY = Math.max(0, Math.min(h - 1, uly));
+    const srcRW = Math.max(1, Math.min(width, w - srcRX));
+    const srcRH = Math.max(1, Math.min(height, h - srcRY));
+    rightEyectx.drawImage(inputVideo, srcRX, srcRY, srcRW, srcRH, 0, 0, 128, 128);
+  }
 
   const imageDataL = leftEyectx.getImageData(0, 0, 128, 128);
   let leftEye = preprocess(imageDataL.data, 128, 128);
@@ -192,11 +383,20 @@ function onResultsFaceMesh(results) {
 
   let kpsTensor = preprocess_kps(kps);
 
-  eyeTrackingWorker.postMessage({
+  const generationAtSubmit = inferenceGeneration;
+  const payload = {
     input1: { data: leftEye },
     input2: { data: rightEye },
     kpsTensor: { data: kpsTensor },
-  });
+  };
+  // PFVB (deviation 5): serialize — at most one request in flight; while the
+  // worker is busy only the NEWEST payload is kept, so a drained backlog
+  // skips intermediate stale frames and results can never invert.
+  if (workerBusy) {
+    pendingWorkerPost = { generation: generationAtSubmit, payload };
+    return;
+  }
+  postToWorker(payload, generationAtSubmit);
 }
 
 
@@ -241,8 +441,8 @@ function preprocess_kps(data) {
 function convertToYolo(feature, w, h) {
   let centerx = (feature[0][0] + feature[2][0]) / 2.0;
   let centery = (feature[1][1] + feature[3][1]) / 2.0;
-  let width = feature[2][0] - feature[0][0];
-  let height = feature[3][1] - feature[1][1];
+  let width = Math.abs(feature[2][0] - feature[0][0]);
+  let height = Math.abs(feature[3][1] - feature[1][1]);
   let box = [centerx, centery, width, height];
   let upper_left_x = (box[0] - box[2] / 2) * w;
   let upper_left_y = (box[1] - box[3] / 2) * h;

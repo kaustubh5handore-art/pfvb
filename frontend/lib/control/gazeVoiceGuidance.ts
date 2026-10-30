@@ -1,0 +1,1106 @@
+/**
+ * gazeVoiceGuidance.ts — audio-first gaze guidance engine (Phase 17).
+ *
+ * A transition-based announcement coordinator over PFVB's EXISTING voice
+ * architecture. It does not speak by itself: the caller injects a `speak`
+ * function (the app's useVoiceOutput pipeline — browser TTS honoring the
+ * user's language, rate and chosen voice; NO cloud service, NO network).
+ *
+ * Design contracts (T4):
+ *  - Transition-based: events announce when a condition first becomes true;
+ *    identical events inside the cooldown are suppressed (no per-frame
+ *    chatter — the engine holds NO timers and NO listeners, so repeated
+ *    events can never accumulate background work).
+ *  - `cancel()` drops pending conversational state and invokes the caller's
+ *    `cancelSpeech` so stale utterances die on stop/restart/pause/unmount.
+ *  - `repeatLast()` re-speaks the current instruction on demand (accessible
+ *    repeat control) without waiting for a new transition.
+ *  - `dispose()` is terminal: later notify() calls are ignored (a disposed
+ *    engine can never speak from a dead session's callbacks).
+ *
+ * PHRASES: English texts follow the mission's exact examples. Hindi,
+ * Marathi and Tamil texts are short original translations of those
+ * instructions (not copied from any external corpus); each carries a
+ * romanised fallback used by useVoiceOutput only when the platform has no
+ * native voice for the language (its existing contract).
+ *
+ * PRIVACY: phrases are static catalog text — never coordinates, never raw
+ * diagnostics, never user data. Nothing here touches the network or disk.
+ */
+
+import type { FaceCondition } from "@/lib/control/facePositioning";
+import type { VoiceLanguage } from "@/lib/voiceSelect";
+
+/** Guidance languages — the app's four primary languages. */
+export type GuidanceLanguage = VoiceLanguage;
+
+/** Structured guidance events emitted by the gaze adapter (evidence-gated). */
+export type GuidanceEvent =
+  | { kind: "camera-started" }
+  | { kind: "face"; condition: FaceCondition }
+  /** Phase 17.1/T2: the positioning stage opens (before any target). */
+  | { kind: "face-instructions" }
+  /** Phase 17.1/T2: face stable+centered for the full stability window. */
+  | { kind: "face-ready-hold" }
+  | { kind: "calibration-restarted" }
+  | { kind: "point"; index: number; name: string; total?: number }
+  | { kind: "point-advance"; completedIndex: number; nextName: string | null; total?: number }
+  /** Phase 17.1/T3: a point is taking too long — helpful nudge, no advance. */
+  | { kind: "point-nudge"; index: number }
+  /** Phase 17.1/T5: the post-fit validation pass opens over the 9 targets. */
+  | { kind: "validation-start" }
+  /** Phase 17.1/T5: one validation target — look and hold. */
+  | { kind: "validation-point"; index: number; name: string; total?: number }
+  /** Phase 17.1/T5: a validation target's alignment criteria PASSED. */
+  | { kind: "validation-point-ok"; index: number }
+  /** Phase 17.1/T5: alignment poor at a validation target — retry it. */
+  | { kind: "validation-point-failed"; index: number }
+  /** Phase 17.1/T5: full validation passed — gaze control is ready. */
+  | { kind: "validation-success" }
+  /** Phase 17.5/T3: the independent four-point held-out pass opens
+   *  (targets the FIT never saw — upstream Peekr validationPoints). */
+  | { kind: "independent-validation-start" }
+  /** Phase 17.5/T3: one independent target — look and hold. */
+  | { kind: "independent-validation-point"; index: number; name: string }
+  /** Phase 17.5/T3: an independent target's alignment criteria PASSED. */
+  | { kind: "independent-validation-point-ok"; index: number }
+  /** Phase 17.5/T3: alignment poor at an independent target — retry it. */
+  | { kind: "independent-validation-point-failed"; index: number }
+  /** Phase 17.5: all four held-out checks passed — gaze control is ready. */
+  | { kind: "independent-validation-success" }
+  /** Phase 17.5: a held-out check failed — the mapping is not trusted. */
+  | { kind: "independent-validation-failed" }
+  | { kind: "calibration-success"; imprecise: boolean }
+  | { kind: "calibration-failed" }
+  | { kind: "dwell-target" }
+  | { kind: "dwell-done"; success: boolean }
+  | { kind: "paused" }
+  | { kind: "stopped" }
+  | { kind: "camera-lost" };
+
+export interface GuidancePhrase {
+  text: string;
+  roman?: string;
+  /** Interrupt (cancel queued speech) — failures and camera loss only. */
+  interrupt?: boolean;
+}
+
+/** On-screen direction words per calibration target name (PEEKR order). */
+const DIRECTIONS: Record<
+  GuidanceLanguage,
+  Record<string, { text: string; roman?: string }>
+> = {
+  english: {
+    "top-left": { text: "upper-left" },
+    "top-center": { text: "upper-center" },
+    "top-right": { text: "upper-right" },
+    "center-left": { text: "center-left" },
+    center: { text: "center" },
+    "center-right": { text: "center-right" },
+    "bottom-left": { text: "lower-left" },
+    "bottom-center": { text: "lower-center" },
+    "bottom-right": { text: "lower-right" },
+    "independent-top-left": { text: "upper-left" },
+    "independent-top-right": { text: "upper-right" },
+    "independent-bottom-left": { text: "lower-left" },
+    "independent-bottom-right": { text: "lower-right" },
+    // Phase 18: experimental dense-grid sectors (4×4 at 0.12/0.38/0.62/0.88)
+    "dense-top-far-left": { text: "top, far left" },
+    "dense-top-mid-left": { text: "top, left of center" },
+    "dense-top-mid-right": { text: "top, right of center" },
+    "dense-top-far-right": { text: "top, far right" },
+    "dense-upper-far-left": { text: "upper half, far left" },
+    "dense-upper-mid-left": { text: "upper half, left of center" },
+    "dense-upper-mid-right": { text: "upper half, right of center" },
+    "dense-upper-far-right": { text: "upper half, far right" },
+    "dense-lower-far-left": { text: "lower half, far left" },
+    "dense-lower-mid-left": { text: "lower half, left of center" },
+    "dense-lower-mid-right": { text: "lower half, right of center" },
+    "dense-lower-far-right": { text: "lower half, far right" },
+    "dense-bottom-far-left": { text: "bottom, far left" },
+    "dense-bottom-mid-left": { text: "bottom, left of center" },
+    "dense-bottom-mid-right": { text: "bottom, right of center" },
+    "dense-bottom-far-right": { text: "bottom, far right" },
+  },
+  hindi: {
+    "top-left": { text: "ऊपर-बाएँ", roman: "upar-baen" },
+    "top-center": { text: "ऊपर-बीच", roman: "upar-beech" },
+    "top-right": { text: "ऊपर-दाएँ", roman: "upar-daen" },
+    "center-left": { text: "बीच-बाएँ", roman: "beech-baen" },
+    center: { text: "बीच में", roman: "beech mein" },
+    "center-right": { text: "बीच-दाएँ", roman: "beech-daen" },
+    "bottom-left": { text: "नीचे-बाएँ", roman: "neeche-baen" },
+    "bottom-center": { text: "नीचे-बीच", roman: "neeche-beech" },
+    "bottom-right": { text: "नीचे-दाएँ", roman: "neeche-daen" },
+    "independent-top-left": { text: "ऊपर-बाएँ", roman: "upar-baen" },
+    "independent-top-right": { text: "ऊपर-दाएँ", roman: "upar-daen" },
+    "independent-bottom-left": { text: "नीचे-बाएँ", roman: "neeche-baen" },
+    "independent-bottom-right": { text: "नीचे-दाएँ", roman: "neeche-daen" },
+    "dense-top-far-left": { text: "ऊपर, सबसे बाएँ", roman: "upar, sabse baen" },
+    "dense-top-mid-left": { text: "ऊपर, बीच से बाएँ", roman: "upar, beech se baen" },
+    "dense-top-mid-right": { text: "ऊपर, बीच से दाएँ", roman: "upar, beech se daen" },
+    "dense-top-far-right": { text: "ऊपर, सबसे दाएँ", roman: "upar, sabse daen" },
+    "dense-upper-far-left": { text: "ऊपरी आधा, सबसे बाएँ", roman: "upari adha, sabse baen" },
+    "dense-upper-mid-left": { text: "ऊपरी आधा, बीच से बाएँ", roman: "upari adha, beech se baen" },
+    "dense-upper-mid-right": { text: "ऊपरी आधा, बीच से दाएँ", roman: "upari adha, beech se daen" },
+    "dense-upper-far-right": { text: "ऊपरी आधा, सबसे दाएँ", roman: "upari adha, sabse daen" },
+    "dense-lower-far-left": { text: "निचला आधा, सबसे बाएँ", roman: "nichla adha, sabse baen" },
+    "dense-lower-mid-left": { text: "निचला आधा, बीच से बाएँ", roman: "nichla adha, beech se baen" },
+    "dense-lower-mid-right": { text: "निचला आधा, बीच से दाएँ", roman: "nichla adha, beech se daen" },
+    "dense-lower-far-right": { text: "निचला आधा, सबसे दाएँ", roman: "nichla adha, sabse daen" },
+    "dense-bottom-far-left": { text: "नीचे, सबसे बाएँ", roman: "neeche, sabse baen" },
+    "dense-bottom-mid-left": { text: "नीचे, बीच से बाएँ", roman: "neeche, beech se baen" },
+    "dense-bottom-mid-right": { text: "नीचे, बीच से दाएँ", roman: "neeche, beech se daen" },
+    "dense-bottom-far-right": { text: "नीचे, सबसे दाएँ", roman: "neeche, sabse daen" },
+  },
+  marathi: {
+    "top-left": { text: "वर-डावीकडे", roman: "var-davikade" },
+    "top-center": { text: "वर-मध्य", roman: "var-madhy" },
+    "top-right": { text: "वर-उजवीकडे", roman: "var-ujvikade" },
+    "center-left": { text: "मध्य-डावीकडे", roman: "madhy-davikade" },
+    center: { text: "मध्य", roman: "madhy" },
+    "center-right": { text: "मध्य-उजवीकडे", roman: "madhy-ujvikade" },
+    "bottom-left": { text: "खाली-डावीकडे", roman: "khali-davikade" },
+    "bottom-center": { text: "खाली-मध्य", roman: "khali-madhy" },
+    "bottom-right": { text: "खाली-उजवीकडे", roman: "khali-ujvikade" },
+    "independent-top-left": { text: "वर-डावीकडे", roman: "var-davikade" },
+    "independent-top-right": { text: "वर-उजवीकडे", roman: "var-ujvikade" },
+    "independent-bottom-left": { text: "खाली-डावीकडे", roman: "khali-davikade" },
+    "independent-bottom-right": { text: "खाली-उजवीकडे", roman: "khali-ujvikade" },
+    "dense-top-far-left": { text: "वर, सर्वात डावीकडे", roman: "var, sarvat davikade" },
+    "dense-top-mid-left": { text: "वर, मध्यापासून डावीकडे", roman: "var, madhyapasun davikade" },
+    "dense-top-mid-right": { text: "वर, मध्यापासून उजवीकडे", roman: "var, madhyapasun ujvikade" },
+    "dense-top-far-right": { text: "वर, सर्वात उजवीकडे", roman: "var, sarvat ujvikade" },
+    "dense-upper-far-left": { text: "वरचा अर्धा भाग, सर्वात डावीकडे", roman: "varcha ardha bhag, sarvat davikade" },
+    "dense-upper-mid-left": { text: "वरचा अर्धा भाग, मध्यापासून डावीकडे", roman: "varcha ardha bhag, madhyapasun davikade" },
+    "dense-upper-mid-right": { text: "वरचा अर्धा भाग, मध्यापासून उजवीकडे", roman: "varcha ardha bhag, madhyapasun ujvikade" },
+    "dense-upper-far-right": { text: "वरचा अर्धा भाग, सर्वात उजवीकडे", roman: "varcha ardha bhag, sarvat ujvikade" },
+    "dense-lower-far-left": { text: "खालचा अर्धा भाग, सर्वात डावीकडे", roman: "khalacha ardha bhag, sarvat davikade" },
+    "dense-lower-mid-left": { text: "खालचा अर्धा भाग, मध्यापासून डावीकडे", roman: "khalacha ardha bhag, madhyapasun davikade" },
+    "dense-lower-mid-right": { text: "खालचा अर्धा भाग, मध्यापासून उजवीकडे", roman: "khalacha ardha bhag, madhyapasun ujvikade" },
+    "dense-lower-far-right": { text: "खालचा अर्धा भाग, सर्वात उजवीकडे", roman: "khalacha ardha bhag, sarvat ujvikade" },
+    "dense-bottom-far-left": { text: "खाली, सर्वात डावीकडे", roman: "khali, sarvat davikade" },
+    "dense-bottom-mid-left": { text: "खाली, मध्यापासून डावीकडे", roman: "khali, madhyapasun davikade" },
+    "dense-bottom-mid-right": { text: "खाली, मध्यापासून उजवीकडे", roman: "khali, madhyapasun ujvikade" },
+    "dense-bottom-far-right": { text: "खाली, सर्वात उजवीकडे", roman: "khali, sarvat ujvikade" },
+  },
+  tamil: {
+    "top-left": { text: "மேல் இடது", roman: "mel idathu" },
+    "top-center": { text: "மேல் நடு", roman: "mel naru" },
+    "top-right": { text: "மேல் வலது", roman: "mel valathu" },
+    "center-left": { text: "நடு இடது", roman: "naru idathu" },
+    center: { text: "நடு", roman: "naru" },
+    "center-right": { text: "நடு வலது", roman: "naru valathu" },
+    "bottom-left": { text: "கீழ் இடது", roman: "kel idathu" },
+    "bottom-center": { text: "கீழ் நடு", roman: "kel naru" },
+    "bottom-right": { text: "கீழ் வலது", roman: "kel valathu" },
+    "independent-top-left": { text: "மேல் இடது", roman: "mel idathu" },
+    "independent-top-right": { text: "மேல் வலது", roman: "mel valathu" },
+    "independent-bottom-left": { text: "கீழ் இடது", roman: "kel idathu" },
+    "independent-bottom-right": { text: "கீழ் வலது", roman: "kel valathu" },
+    "dense-top-far-left": { text: "மேல், மிக இடது", roman: "mel, miga idathu" },
+    "dense-top-mid-left": { text: "மேல், நடுவில் இருந்து இடது", roman: "mel, naduvil irunthu idathu" },
+    "dense-top-mid-right": { text: "மேல், நடுவில் இருந்து வலது", roman: "mel, naduvil irunthu valathu" },
+    "dense-top-far-right": { text: "மேல், மிக வலது", roman: "mel, miga valathu" },
+    "dense-upper-far-left": { text: "மேல் பாதி, மிக இடது", roman: "mel paathi, miga idathu" },
+    "dense-upper-mid-left": { text: "மேல் பாதி, நடுவில் இருந்து இடது", roman: "mel paathi, naduvil irunthu idathu" },
+    "dense-upper-mid-right": { text: "மேல் பாதி, நடுவில் இருந்து வலது", roman: "mel paathi, naduvil irunthu valathu" },
+    "dense-upper-far-right": { text: "மேல் பாதி, மிக வலது", roman: "mel paathi, miga valathu" },
+    "dense-lower-far-left": { text: "கீழ் பாதி, மிக இடது", roman: "kel paathi, miga idathu" },
+    "dense-lower-mid-left": { text: "கீழ் பாதி, நடுவில் இருந்து இடது", roman: "kel paathi, naduvil irunthu idathu" },
+    "dense-lower-mid-right": { text: "கீழ் பாதி, நடுவில் இருந்து வலது", roman: "kel paathi, naduvil irunthu valathu" },
+    "dense-lower-far-right": { text: "கீழ் பாதி, மிக வலது", roman: "kel paathi, miga valathu" },
+    "dense-bottom-far-left": { text: "கீழ், மிக இடது", roman: "kel, miga idathu" },
+    "dense-bottom-mid-left": { text: "கீழ், நடுவில் இருந்து இடது", roman: "kel, naduvil irunthu idathu" },
+    "dense-bottom-mid-right": { text: "கீழ், நடுவில் இருந்து வலது", roman: "kel, naduvil irunthu valathu" },
+    "dense-bottom-far-right": { text: "கீழ், மிக வலது", roman: "kel, miga valathu" },
+  },
+};
+
+/** Catalog: one entry per event kind per language (original short text). */
+const CATALOG: Record<GuidanceLanguage, Record<string, GuidancePhrase>> = {
+  english: {
+    "camera-started": {
+      text: "Camera started. Position your face in front of the camera.",
+    },
+    "face-no-face": { text: "Move into the camera view." },
+    "face-face-too-far": { text: "Move closer." },
+    "face-face-too-close": { text: "Move farther away." },
+    // Instruction = the corrective direction (measured condition inverted):
+    // face-left (user on their own left) → move right.
+    "face-face-left": { text: "Move your face slightly right." },
+    "face-face-right": { text: "Move your face slightly left." },
+    "face-face-top": { text: "Move your face slightly down." },
+    "face-face-bottom": { text: "Move your face slightly up." },
+    "face-face-not-frontal": { text: "Keep your face straight." },
+    "face-face-centered": { text: "Hold your position." },
+    "face-face-unstable": { text: "Keep your head steady." },
+    "face-face-ready": { text: "Face position stable." },
+    "face-instructions": {
+      text: "Move your face into the center of the camera view and keep it steady.",
+    },
+    "face-ready-hold": {
+      text: "Your face is positioned. Keep your head steady. Gaze calibration will begin shortly.",
+    },
+    "calibration-restarted": { text: "Calibration restarted." },
+    point: {
+      text: "Point {n} of {total}. Look toward the {dir} area of the screen and hold still.",
+    },
+    "point-advance": {
+      text: "Point {n} complete. Now look toward the {dir} area and hold still.",
+    },
+    "point-advance-last": { text: "Point {total} complete. Fitting calibration." },
+    "point-nudge": {
+      text: "Still on point {n}. Keep looking at the marker and hold still.",
+    },
+    "validation-start": {
+      text: "Checking the calibration. Look at each marker again and hold still.",
+    },
+    "validation-point": {
+      text: "Validation point {n} of {total}. Look toward the {dir} area and hold still.",
+    },
+    "validation-point-ok": { text: "Point {n} verified." },
+    "validation-point-failed": {
+      text: "The gaze position does not match the target yet. Keep your face steady and try this point again.",
+    },
+    "validation-success": {
+      text: "Calibration successful. Gaze control is ready.",
+    },
+    "independent-validation-start": {
+      text: "Calibration accepted. Now checking accuracy at four new positions the calibration did not use.",
+    },
+    "independent-validation-point": {
+      text: "Accuracy check {n} of 4. Look toward the {dir} area and hold still.",
+    },
+    "independent-validation-point-ok": { text: "Accuracy check point {n} passed." },
+    "independent-validation-point-failed": {
+      text: "The gaze position does not match this accuracy target yet. Keep your face steady and try this point again.",
+    },
+    "independent-validation-success": {
+      text: "Accuracy checks passed at all four held-out positions. Gaze control is ready.",
+    },
+    "independent-validation-failed": {
+      text: "Accuracy check failed at a held-out position. The calibration cannot be trusted yet. Keep your face steady and try again.",
+      interrupt: true,
+    },
+    "calibration-success": {
+      text: "Calibration completed successfully.",
+    },
+    "calibration-success-imprecise": {
+      text: "Calibration completed, but it may be imprecise. Selections can sometimes miss. You can recalibrate from the settings.",
+    },
+    "calibration-failed": {
+      text: "Calibration could not be completed. Keep your face steady and try again.",
+      interrupt: true,
+    },
+    "dwell-target": {
+      text: "Target detected. Hold your gaze to select.",
+    },
+    "dwell-done-success": { text: "Selection complete." },
+    "dwell-done-failed": { text: "Not selected." },
+    paused: { text: "Gaze control paused." },
+    stopped: { text: "Gaze control stopped." },
+    "camera-lost": {
+      text: "Camera lost. Gaze control stopped.",
+      interrupt: true,
+    },
+  },
+  hindi: {
+    "camera-started": {
+      text: "कैमरा चालू हो गया है। अपने चेहरे को कैमरे के सामने रखें।",
+      roman: "Camera chalu ho gaya hai. Apne chehre ko camera ke samne rakhein.",
+    },
+    "face-no-face": {
+      text: "कैमरे के सामने आ जाएँ।",
+      roman: "Camera ke samne aa jayein.",
+    },
+    "face-face-too-far": {
+      text: "थोड़ा पास आएं।",
+      roman: "Thoda paas aayein.",
+    },
+    "face-face-too-close": {
+      text: "थोड़ा दूर जाएं।",
+      roman: "Thoda door jayein.",
+    },
+    "face-face-left": {
+      text: "अपना चेहरा थोड़ा दाएँ ले जाएँ।",
+      roman: "Apna chehra thoda daen le jayein.",
+    },
+    "face-face-right": {
+      text: "अपना चेहरा थोड़ा बाएँ ले जाएँ।",
+      roman: "Apna chehra thoda baen le jayein.",
+    },
+    "face-face-top": {
+      text: "अपना चेहरा थोड़ा नीचे ले जाएँ।",
+      roman: "Apna chehra thoda neeche le jayein.",
+    },
+    "face-face-bottom": {
+      text: "अपना चेहरा थोड़ा ऊपर ले जाएँ।",
+      roman: "Apna chehra thoda oopar le jayein.",
+    },
+    "face-face-not-frontal": {
+      text: "अपना चेहरा सीधा रखें।",
+      roman: "Apna chehra seedha rakhein.",
+    },
+    "face-face-centered": {
+      text: "अपनी जगह बने रहें।",
+      roman: "Apni jagah bane rahein.",
+    },
+    "face-face-unstable": {
+      text: "सिर स्थिर रखें।",
+      roman: "Sir sthir rakhein.",
+    },
+    "face-face-ready": {
+      text: "चेहरा स्थिर है।",
+      roman: "Chehra sthir hai.",
+    },
+    "face-instructions": {
+      text: "अपने चेहरे को कैमरे के बीच में रखें और स्थिर रखें।",
+      roman: "Apne chehre ko camera ke beech mein rakhein aur sthir rakhein.",
+    },
+    "face-ready-hold": {
+      text: "आपका चेहरा सही जगह है। सिर स्थिर रखें। जल्द ही कैलिब्रेशन शुरू होगा।",
+      roman: "Aapka chehra sahi jagah hai. Sir sthir rakhein. Jald hi calibration shuru hoga.",
+    },
+    "calibration-restarted": {
+      text: "कैलिब्रेशन फिर से शुरू हो रहा है।",
+      roman: "Calibration phir se shuru ho raha hai.",
+    },
+    point: {
+      text: "बिंदु {n} में से {total}। स्क्रीन के {dir} हिस्से की ओर देखें और रुके रहें।",
+      roman: "Bindu {n} mein se {total}. Screen ke {dir} hisse ki or dekhein aur ruke rahein.",
+    },
+    "point-advance": {
+      text: "बिंदु {n} पूरा हुआ। अब स्क्रीन के {dir} हिस्से की ओर देखें और रुके रहें।",
+      roman: "Bindu {n} pura hua. Ab screen ke {dir} hisse ki or dekhein aur ruke rahein.",
+    },
+    "point-advance-last": {
+      text: "बिंदु {total} पूरा हुआ। कैलिब्रेशन तैयार हो रहा है।",
+      roman: "Bindu {total} pura hua. Calibration taiyar ho raha hai.",
+    },
+    "point-nudge": {
+      text: "अभी भी बिंदु {n} पर। निशान की ओर देखते रहें और रुके रहें।",
+      roman: "Abhi bhi bindu {n} par. Nishan ki or dekhte rahein aur ruke rahein.",
+    },
+    "validation-start": {
+      text: "कैलिब्रेशन जाँच रहा है। हर निशान की ओर फिर से देखें और रुके रहें।",
+      roman: "Calibration jaanch raha hai. Har nishan ki or phir se dekhein aur ruke rahein.",
+    },
+    "validation-point": {
+      text: "जाँच बिंदु {n} में से {total}। स्क्रीन के {dir} हिस्से की ओर देखें और रुके रहें।",
+      roman: "Jaanch bindu {n} mein se {total}. Screen ke {dir} hisse ki or dekhein aur ruke rahein.",
+    },
+    "validation-point-ok": { text: "बिंदु {n} जाँच पास।", roman: "Bindu {n} jaanch pass." },
+    "validation-point-failed": {
+      text: "गेज़ की जगह अभी लक्ष्य से मेल नहीं खाती। चेहरा स्थिर रखें और इस बिंदु पर फिर से कोशिश करें।",
+      roman: "Gaze ki jagah abhi lakshya se mel nahi khati. Chehra sthir rakhein aur is bindu par phir se koshish karein.",
+    },
+    "validation-success": {
+      text: "कैलिब्रेशन सफल। गेज़ नियंत्रण तैयार है।",
+      roman: "Calibration safal. Gaze niyantran taiyar hai.",
+    },
+    "independent-validation-start": {
+      text: "कैलिब्रेशन स्वीकृत। अब चार नई स्थितियों पर सटीकता जाँची जा रही है जिन्हें कैलिब्रेशन ने उपयोग नहीं किया।",
+      roman: "Calibration swikrit. Ab chaar nai sthitiyon par sateekta jaanchi ja rahi hai jinhen calibration ne upyog nahi kiya.",
+    },
+    "independent-validation-point": {
+      text: "सटीकता जाँच {n} में से 4। {dir} क्षेत्र की ओर देखें और स्थिर रहें।",
+      roman: "Sateekta jaanch {n} mein se 4. {dir} kshetra ki ore dekhein aur sthir rahein.",
+    },
+    "independent-validation-point-ok": { text: "सटीकता जाँच बिंदु {n} पास।", roman: "Sateekta jaanch bindu {n} pass." },
+    "independent-validation-point-failed": {
+      text: "गेज़ की जगह इस सटीकता लक्ष्य से अभी मेल नहीं खाती। चेहरा स्थिर रखें और फिर से कोशिश करें।",
+      roman: "Gaze ki jagah is sateekta lakshya se abhi mel nahi khati. Chehra sthir rakhein aur phir se koshish karein.",
+    },
+    "independent-validation-success": {
+      text: "चारों होल्ड-आउट स्थितियों पर सटीकता जाँच पास। गेज़ नियंत्रण तैयार है।",
+      roman: "Charon held-out sthitiyon par sateekta jaanch pass. Gaze niyantran taiyar hai.",
+    },
+    "independent-validation-failed": {
+      text: "होल्ड-आउट स्थिति पर सटीकता जाँच विफल। कैलिब्रेशन अभी भरोसेमंद नहीं है। चेहरा स्थिर रखें और फिर से कोशिश करें।",
+      roman: "Held-out sthiti par sateekta jaanch vifal. Calibration abhi bharosemand nahi hai. Chehra sthir rakhein aur phir se koshish karein.",
+      interrupt: true,
+    },
+    "calibration-success": {
+      text: "कैलिब्रेशन सफलतापूर्वक पूरा हुआ।",
+      roman: "Calibration safaltapurvak pura hua.",
+    },
+    "calibration-success-imprecise": {
+      text: "कैलिब्रेशन पूरा हुआ, पर सटीकता कम हो सकती है। चयन कभी-कभी गलत हो सकते हैं। सेटिंग्स से फिर से कैलिब्रेशन कर सकते हैं।",
+      roman: "Calibration pura hua, par sateekta kam ho sakti hai. Chunav kabhi-kabhi galat ho sakte hain. Settings se phir se calibration kar sakte hain.",
+    },
+    "calibration-failed": {
+      text: "कैलिब्रेशन पूरा नहीं हो सका। चेहरा स्थिर रखें और फिर से कोशिश करें।",
+      roman: "Calibration pura nahi ho saka. Chehra sthir rakhein aur phir se koshish karein.",
+      interrupt: true,
+    },
+    "dwell-target": {
+      text: "लक्ष्य मिल गया। चयन के लिए नज़र टिकाए रखें।",
+      roman: "Lakshya mil gaya. Chunav ke liye nazar tikaye rakhein.",
+    },
+    "dwell-done-success": {
+      text: "चयन पूरा हुआ।",
+      roman: "Chunav pura hua.",
+    },
+    "dwell-done-failed": {
+      text: "चयन नहीं हुआ।",
+      roman: "Chunav nahi hua.",
+    },
+    paused: {
+      text: "गेज़ नियंत्रण रोक दिया गया।",
+      roman: "Gaze niyantran rok diya gaya.",
+    },
+    stopped: {
+      text: "गेज़ नियंत्रण बंद कर दिया गया।",
+      roman: "Gaze niyantran band kar diya gaya.",
+    },
+    "camera-lost": {
+      text: "कैमरा नहीं मिल रहा। गेज़ नियंत्रण बंद कर दिया गया।",
+      roman: "Camera nahi mil raha. Gaze niyantran band kar diya gaya.",
+      interrupt: true,
+    },
+  },
+  marathi: {
+    "camera-started": {
+      text: "कॅमेरा सुरू झाला आहे। आपला चेहरा कॅमेरासमोर ठेवा.",
+      roman: "Camera suru zhala ahe. Apla chehra cameraasamor theva.",
+    },
+    "face-no-face": {
+      text: "कॅमेरासमोर या.",
+      roman: "Cameraasamor ya.",
+    },
+    "face-face-too-far": {
+      text: "थोडे जवळ या.",
+      roman: "Thode javal ya.",
+    },
+    "face-face-too-close": {
+      text: "थोडे दूर व्हा.",
+      roman: "Thode door vha.",
+    },
+    "face-face-left": {
+      text: "आपला चेहरा थोडा उजवीकडे ने जा.",
+      roman: "Apla chehra thoda ujvikade ne ja.",
+    },
+    "face-face-right": {
+      text: "आपला चेहरा थोडा डावीकडे ने जा.",
+      roman: "Apla chehra thoda davikade ne ja.",
+    },
+    "face-face-top": {
+      text: "आपला चेहरा थोडा खाली ने जा.",
+      roman: "Apla chehra thoda khali ne ja.",
+    },
+    "face-face-bottom": {
+      text: "आपला चेहरा थोडा वर ने जा.",
+      roman: "Apla chehra thoda var ne ja.",
+    },
+    "face-face-not-frontal": {
+      text: "आपला चेहरा सरळ ठेवा.",
+      roman: "Apla chehra saral theva.",
+    },
+    "face-face-centered": {
+      text: "आपल्या जागेवर थांबा.",
+      roman: "Aplya jagevar thamba.",
+    },
+    "face-face-unstable": {
+      text: "डोके स्थिर ठेवा.",
+      roman: "Doke sthir theva.",
+    },
+    "face-face-ready": {
+      text: "चेहरा स्थिर आहे.",
+      roman: "Chehra sthir ahe.",
+    },
+    "face-instructions": {
+      text: "आपला चेहरा कॅमेराच्या मध्यात ठेवा आणि स्थिर ठेवा.",
+      roman: "Apla chehra camerachya madhyat theva aani sthir theva.",
+    },
+    "face-ready-hold": {
+      text: "आपला चेहरा योग्य जागी आहे। डोके स्थिर ठेवा। लवकरच कॅलिब्रेशन सुरू होईल.",
+      roman: "Apla chehra yogya jagi ahe. Doke sthir theva. Lavakarach calibration suru hoil.",
+    },
+    "calibration-restarted": {
+      text: "कॅलिब्रेशन पुन्हा सुरू होत आहे.",
+      roman: "Calibration punha suru hot ahe.",
+    },
+    point: {
+      text: "बिंदू {n} पैकी {total}। स्क्रीनच्या {dir} बाजूकडे पाहा आणि थांबा.",
+      roman: "Bindu {n} paiki {total}. Screencha {dir} bajukade paha aani thamba.",
+    },
+    "point-advance": {
+      text: "बिंदू {n} पूर्ण झाला। आता स्क्रीनच्या {dir} बाजूकडे पाहा आणि थांबा.",
+      roman: "Bindu {n} purn zhala. Ata screencha {dir} bajukade paha aani thamba.",
+    },
+    "point-advance-last": {
+      text: "बिंदू {total} पूर्ण झाला। कॅलिब्रेशन तयार होत आहे.",
+      roman: "Bindu {total} purn zhala. Calibration tayar hot ahe.",
+    },
+    "point-nudge": {
+      text: "अजूनही बिंदू {n} वर। खूणकडे पाहत राहा आणि थांबा.",
+      roman: "Ajunhi bindu {n} var. Khunkade pahat raha aani thamba.",
+    },
+    "validation-start": {
+      text: "कॅलिब्रेशन तपासत आहे। प्रत्येक खूणकडे पुन्हा पाहा आणि थांबा.",
+      roman: "Calibration tapat ahe. Pratyek khunkade punha paha aani thamba.",
+    },
+    "validation-point": {
+      text: "तपास बिंदू {n} पैकी {total}। स्क्रीनच्या {dir} बाजूकडे पाहा आणि थांबा.",
+      roman: "Tapas bindu {n} paiki {total}. Screencha {dir} bajukade paha aani thamba.",
+    },
+    "validation-point-ok": {
+      text: "बिंदू {n} तपास पारित.",
+      roman: "Bindu {n} tapas parit.",
+    },
+    "validation-point-failed": {
+      text: "गेजची जागा अजून लक्ष्याशी जुळत नाही। चेहरा स्थिर ठेवा आणि या बिंदूवर पुन्हा प्रयत्न करा.",
+      roman: "Gazechi jaga ajun lakshyashi julat nahi. Chehra sthir theva aani ya binduvar punha prayatna kara.",
+    },
+    "validation-success": {
+      text: "कॅलिब्रेशन यशस्वी। गेज नियंत्रण तयार आहे.",
+      roman: "Calibration yashasvi. Gaze niyantran tayar ahe.",
+    },
+    "independent-validation-start": {
+      text: "कॅलिब्रेशन मान्य. आता चार नव्या ठिकाणी अचूकता तपासली जात आहे जी कॅलिब्रेशनने वापरल्या नाहीत.",
+      roman: "Calibration manya. Aata chaar navya thikani achukta tapasli jaat ahi ji calibrationne vaparlya nahit.",
+    },
+    "independent-validation-point": {
+      text: "अचूकता तपास {n} पैकी 4। {dir} भागाकडे पाहा आणि स्थिर राहा.",
+      roman: "Achukta tapas {n} paiki 4. {dir} bhagakade paha aani sthir raha.",
+    },
+    "independent-validation-point-ok": { text: "अचूकता तपास बिंदू {n} पास.", roman: "Achukta tapas bindu {n} pass." },
+    "independent-validation-point-failed": {
+      text: "गेजची जागा या अचूकता लक्ष्याशी अजून जुळत नाही. चेहरा स्थिर ठेवा आणि पुन्हा प्रयत्न करा.",
+      roman: "Gazechi jaga ya achukta lakshyashi ajun julat nahi. Chehra sthir theva aani punha prayatna kara.",
+    },
+    "independent-validation-success": {
+      text: "चारही होल्ड-आउट ठिकाणी अचूकता तपास पास. गेज नियंत्रण तयार आहे.",
+      roman: "Charihi held-out thikani achukta tapas pass. Gaze niyantran tayar ahe.",
+    },
+    "independent-validation-failed": {
+      text: "होल्ड-आउट ठिकाणी अचूकता तपास अयशस्वी. कॅलिब्रेशन अजून विश्वासार्ह नाही. चेहरा स्थिर ठेवा आणि पुन्हा प्रयत्न करा.",
+      roman: "Held-out thikani achukta tapas ayashasvi. Calibration ajun vishwasarha nahi. Chehra sthir theva aani punha prayatna kara.",
+      interrupt: true,
+    },
+    "calibration-success": {
+      text: "कॅलिब्रेशन यशस्वीरित्या पूर्ण झाले.",
+      roman: "Calibration yashasviritya purn zhale.",
+    },
+    "calibration-success-imprecise": {
+      text: "कॅलिब्रेशन पूर्ण झाले, पण अचूकता कमी असू शकते। निवडी कधीकधी चुकू शकतात। सेटिंग्जमधून पुन्हा कॅलिब्रेशन करू शकता.",
+      roman: "Calibration purn zhale, pan achukta kami asu shakat. Nivdi kadhikadhi chuku shakatat. Settingsmadhun punha calibration karu shakta.",
+    },
+    "calibration-failed": {
+      text: "कॅलिब्रेशन पूर्ण झाले नाही। चेहरा स्थिर ठेवा आणि पुन्हा प्रयत्न करा.",
+      roman: "Calibration purn zhale nahi. Chehra sthir theva aani punha prayatna kara.",
+      interrupt: true,
+    },
+    "dwell-target": {
+      text: "लक्ष्य सापडले। निवडण्यासाठी दृष्टी टिकवून ठेवा.",
+      roman: "Lakshya sapadle. Nivdnyasathi drushti tikavun theva.",
+    },
+    "dwell-done-success": {
+      text: "निवड पूर्ण झाली.",
+      roman: "Nivad purn zhali.",
+    },
+    "dwell-done-failed": {
+      text: "निवड झाली नाही.",
+      roman: "Nivad zhali nahi.",
+    },
+    paused: {
+      text: "गेज नियंत्रण थांबवले.",
+      roman: "Gaze niyantran thambavle.",
+    },
+    stopped: {
+      text: "गेज नियंत्रण बंद केले.",
+      roman: "Gaze niyantran band kele.",
+    },
+    "camera-lost": {
+      text: "कॅमेरा सापडला नाही। गेज नियंत्रण बंद केले.",
+      roman: "Camera sapadla nahi. Gaze niyantran band kele.",
+      interrupt: true,
+    },
+  },
+  tamil: {
+    "camera-started": {
+      text: "கேமரா இயக்கப்பட்டது. உங்கள் முகத்தை கேமரா முன் வையுங்கள்.",
+      roman: "Camera iyakkappattathu. Ungal mugathai camera mun vaiyungal.",
+    },
+    "face-no-face": {
+      text: "கேமரா முன் வாருங்கள்.",
+      roman: "Camera mun vaarungal.",
+    },
+    "face-face-too-far": {
+      text: "அருகில் வாருங்கள்.",
+      roman: "Arugil vaarungal.",
+    },
+    "face-face-too-close": {
+      text: "சற்று தள்ளி நில்லுங்கள்.",
+      roman: "Satru thalli nillungal.",
+    },
+    "face-face-left": {
+      text: "உங்கள் முகத்தை சற்று வலதுபுறம் நகர்த்துங்கள்.",
+      roman: "Ungal mugathai satru valathupuram nagarthungal.",
+    },
+    "face-face-right": {
+      text: "உங்கள் முகத்தை சற்று இடதுபுறம் நகர்த்துங்கள்.",
+      roman: "Ungal mugathai satru idathupuram nagarthungal.",
+    },
+    "face-face-top": {
+      text: "உங்கள் முகத்தை சற்று கீழே நகர்த்துங்கள்.",
+      roman: "Ungal mugathai satru keele nagarthungal.",
+    },
+    "face-face-bottom": {
+      text: "உங்கள் முகத்தை சற்று மேலே நகர்த்துங்கள்.",
+      roman: "Ungal mugathai satru mele nagarthungal.",
+    },
+    "face-face-not-frontal": {
+      text: "உங்கள் முகத்தை நேராக வையுங்கள்.",
+      roman: "Ungal mugathai neraaga vaiyungal.",
+    },
+    "face-face-centered": {
+      text: "உங்கள் நிலையில் இருங்கள்.",
+      roman: "Ungal nilaiyil irungal.",
+    },
+    "face-face-unstable": {
+      text: "தலையை நிலையாக வையுஙள்.",
+      roman: "Thalaiyai nilaiyaaga vaiyungal.",
+    },
+    "face-face-ready": {
+      text: "முகம் நிலையாக உள்ளது.",
+      roman: "Mugam nilaiyaaga ullathu.",
+    },
+    "face-instructions": {
+      text: "உங்கள் முகத்தை கேமராவின் நடுவே வைத்து நிலையாக வையுங்கள்.",
+      roman: "Ungal mugathai cameravin naduve vaithu nilaiyaaga vaiyungal.",
+    },
+    "face-ready-hold": {
+      text: "உங்கள் முகம் சரியான இடத்தில் உள்ளது. தலையை நிலையாக வையுங்கள். விரைவில் ஒருங்கிணைப்பு தொடங்கும்.",
+      roman: "Ungal mugam sariyaana idathil ullathu. Thalaiyai nilaiyaaga vaiyungal. Viraivil orunginaippu thodangum.",
+    },
+    "calibration-restarted": {
+      text: "ஒருங்கிணைப்பு மீண்டும் தொடங்குகிறது.",
+      roman: "Orunginaippu meendum thodangugirathu.",
+    },
+    point: {
+      text: "புள்ளி {n}, {total} இல் ஒன்று. திரையின் {dir} பகுதியை நோக்கி பார்த்து நில்லுங்கள்.",
+      roman: "Pulli {n}, {total} il ondru. Thiraiyin {dir} pagudhiyai nokki paarthu nillungal.",
+    },
+    "point-advance": {
+      text: "புள்ளி {n} முடிந்தது. இப்போது திரையின் {dir} பகுதியை நோக்கி பார்த்து நில்லுங்கள்.",
+      roman: "Pulli {n} mudinthathu. Ippothu thiraiyin {dir} pagudhiyai nokki paarthu nillungal.",
+    },
+    "point-advance-last": {
+      text: "புள்ளி {total} முடிந்தது. ஒருங்கிணைப்பு தயாராகிறது.",
+      roman: "Pulli {total} mudinthathu. Orunginaippu thayaragirathu.",
+    },
+    "point-nudge": {
+      text: "இன்னும் புள்ளி {n} இல். குறியீட்டை நோக்கி பார்த்துக் கொண்டே நில்லுங்கள்.",
+      roman: "Innum pulli {n} il. Kuriyittai nokki paarthu konde nillungal.",
+    },
+    "validation-start": {
+      text: "ஒருங்கிணைப்பை சரிபார்க்கிறது. ஒவ்வொரு குறியீட்டையும் மீண்டும் பார்த்து நில்லுங்கள்.",
+      roman: "Orunginaippai saripaarkirathu. Ovvoru kuriyittaiyum meendum paarthu nillungal.",
+    },
+    "validation-point": {
+      text: "சரிபார்ப்பு புள்ளி {n}, {total} இல் ஒன்று. திரையின் {dir} பகுதியை நோக்கி பார்த்து நில்லுங்கள்.",
+      roman: "Saripaarruppu pulli {n}, {total} il ondru. Thiraiyin {dir} pagudhiyai nokki paarthu nillungal.",
+    },
+    "validation-point-ok": {
+      text: "புள்ளி {n} சரிபார்ப்பு வெற்றி.",
+      roman: "Pulli {n} saripaarruppu vettri.",
+    },
+    "validation-point-failed": {
+      text: "பார்வை இடம் இன்னும் இலக்குடன் பொருந்தவில்லை. முகத்தை நிலையாக வைத்து இப்புள்ளியில் மீண்டும் முயற்சிக்கவும்.",
+      roman: "Paarvai idam innum ilakkudan porunthavillai. Mugathai nilaiyaaga vaithu ippulliyil meendum muyaatchikka vum.",
+    },
+    "validation-success": {
+      text: "ஒருங்கிணைப்பு வெற்றி. கண் கட்டுப்பாடு தயாராக உள்ளது.",
+      roman: "Orunginaippu vettri. Kan kattuppadu thayaraga ullathu.",
+    },
+    "independent-validation-start": {
+      text: "ஒருங்கிணைப்பு ஏற்கப்பட்டது. இப்போது ஒருங்கிணைப்பு பயன்படுத்தாத நான்கு புதிய நிலைகளில் துல்லியம் சரிபார்க்கப்படுகிறது.",
+      roman: "Orunginaippu erkapattathu. Ippodhu orunginaippu payanpadutthaatha naangu pudhiya nilaigalil thulliyam saribaarkkapadugirathu.",
+    },
+    "independent-validation-point": {
+      text: "துல்லியம் சரிபார்ப்பு {n} / 4. {dir} பக்கம் பார்த்து நிலையாக இருங்கள்.",
+      roman: "Thulliyam saribaarppu {n} / 4. {dir} pakkam paarthu nilaiyaaga irungal.",
+    },
+    "independent-validation-point-ok": { text: "துல்லியம் சரிபார்ப்பு புள்ளி {n} தேர்ச்சி.", roman: "Thulliyam saribaarppu pulli {n} therchi." },
+    "independent-validation-point-failed": {
+      text: "பார்வை இடம் இந்தத் துல்லிய இலக்குடன் இன்னும் பொருந்தவில்லை. முகத்தை நிலையாக வைத்து மீண்டும் முயற்சிக்கவும்.",
+      roman: "Paarvai idam intha thulliya ilakkudan innum porunthavillai. Mugathai nilaiyaaga vaithu meendum muyaatchikka vum.",
+    },
+    "independent-validation-success": {
+      text: "நான்கு ஹோல்ட்-அவுட் நிலைகளிலும் துல்லியம் சரிபார்ப்பு தேர்ச்சி. கண் கட்டுப்பாடு தயாராக உள்ளது.",
+      roman: "Naangu held-out nilaigalilum thulliyam saribaarppu therchi. Kan kattuppadu thayaraga ullathu.",
+    },
+    "independent-validation-failed": {
+      text: "ஹோல்ட்-அவுட் நிலையில் துல்லியம் சரிபார்ப்பு தோல்வி. ஒருங்கிணைப்பு இன்னும் நம்பகமானது அல்ல. முகத்தை நிலையாக வைத்து மீண்டும் முயற்சிக்கவும்.",
+      roman: "Held-out nilaiyil thulliyam saribaarppu tholvi. Orunginaippu innum nambakamaanatha alla. Mugathai nilaiyaaga vaithu meendum muyaatchikka vum.",
+      interrupt: true,
+    },
+    "calibration-success": {
+      text: "ஒருங்கிணைப்பு வெற்றிகரமாக முடிந்தது.",
+      roman: "Orunginaippu verkrikaramaaga mudinthathu.",
+    },
+    "calibration-success-imprecise": {
+      text: "ஒருங்கிணைப்பு முடிந்தது, ஆனால் துல்லியம் குறைவாக இருக்கலாம். தேர்வுகள் சில நேரங்களில் தவறக்கூடும். அமைப்புகளிலிருந்து மீண்டும் ஒருங்கிணைக்கலாம்.",
+      roman: "Orunginaippu mudinthathu, aanaal thulliyam kuraivaaga irukkalaam. Thervugal sila nerangalil thavarakkoodum. Amaippugalirunthu meendum orunginaikkalaam.",
+    },
+    "calibration-failed": {
+      text: "ஒருங்கிணைப்பை முடிக்க முடியவில்லை. முகத்தை நிலையாக வைத்து மீண்டும் முயற்சிக்கவும்.",
+      roman: "Orunginaippai mudikka mudiyavillai. Mugathai nilaiyaaga vaithu meendum muyaatchikka vum.",
+      interrupt: true,
+    },
+    "dwell-target": {
+      text: "இலக்கு கிடைத்தது. தேர்வு செய்ய பார்வையை நிலைநிறுத்துங்கள்.",
+      roman: "Ilakku kidaithathu. Thervu seyya paarvaiyai nilainiruthungal.",
+    },
+    "dwell-done-success": {
+      text: "தேர்வு முடிந்தது.",
+      roman: "Thervu mudinthathu.",
+    },
+    "dwell-done-failed": {
+      text: "தேர்வு ஆகவில்லை.",
+      roman: "Thervu aagavillai.",
+    },
+    paused: {
+      text: "கண் கட்டுப்பாடு தற்காலிகமாக நிறுத்தப்பட்டது.",
+      roman: "Kan kattuppadu tharkaalikamaaga niruthappattathu.",
+    },
+    stopped: {
+      text: "கண் கட்டுப்பாடு நிறுத்தப்பட்டது.",
+      roman: "Kan kattuppadu niruthappattathu.",
+    },
+    "camera-lost": {
+      text: "கேமரா கிடைக்கவில்லை. கண் கட்டுப்பாடு நிறுத்தப்பட்டது.",
+      roman: "Camera kidaikkavillai. Kan kattuppadu niruthappattathu.",
+      interrupt: true,
+    },
+  },
+};
+
+/** Cooldowns (ms): face guidance is slower-moving than discrete events. */
+const FACE_SAME_REPEAT_MS = 6000;
+const FACE_MIN_GAP_MS = 1500;
+const EVENT_DEDUPE_MS = 1500;
+const DWELL_TARGET_DEDUPE_MS = 2000;
+
+export interface GuidanceEngineOptions {
+  /**
+   * Speak a phrase (maps to the app's useVoiceOutput speak contract).
+   * `onEnd` (Phase 17.1) fires when the utterance FINISHES — or immediately
+   * when it can never speak (TTS unavailable, empty text, dropped). Callers
+   * must never wait on it as a hard requirement: always pair with a timeout.
+   */
+  speak: (
+    text: string,
+    roman: string | undefined,
+    interrupt: boolean,
+    onEnd?: () => void
+  ) => void;
+  /** Flush/cancel any queued speech (stop/restart/pause/dispose). */
+  cancelSpeech: () => void;
+  /** Clock injection for deterministic tests (default Date.now). */
+  now?: () => number;
+}
+
+export interface GuidanceEngine {
+  /**
+   * Feed an event; returns true if it was spoken (not suppressed).
+   * `onSpoken` (Phase 17.1) is forwarded to speak's onEnd when the event
+   * actually queues speech; invoked immediately when suppressed/unavailable
+   * so speech-paced callers (calibration pacing) always unblock.
+   */
+  notify: (event: GuidanceEvent, onSpoken?: () => void) => boolean;
+  /** Re-speaks the current instruction (accessible repeat control). */
+  repeatLast: () => boolean;
+  /** Drop conversational state and flush queued speech. */
+  cancel: () => void;
+  /** Terminal: ignore everything afterwards. */
+  dispose: () => void;
+  /** Last spoken text (diagnostics/repeat). */
+  lastSpoken: () => string | null;
+}
+
+function directionFor(
+  lang: GuidanceLanguage,
+  name: string
+): { text: string; roman?: string } {
+  return DIRECTIONS[lang][name] ?? DIRECTIONS[lang].center!;
+}
+
+function pointText(
+  lang: GuidanceLanguage,
+  entry: GuidancePhrase,
+  n: number,
+  dirName: string,
+  total?: number
+): GuidancePhrase {
+  const dir = directionFor(lang, dirName);
+  // Phase 18/T3: {total} is the ACTIVE fitting-grid length (9 production /
+  // 16 experimental dense). Absent total → production nine, so every
+  // legacy caller's spoken text stays byte-identical.
+  const totalStr = String(total ?? 9);
+  const text = entry.text
+    .replace("{n}", String(n))
+    .replace("{total}", totalStr)
+    .replace("{dir}", dir.text);
+  const roman = entry.roman
+    ? entry.roman
+        .replace("{n}", String(n))
+        .replace("{total}", totalStr)
+        .replace("{dir}", dir.roman ?? dir.text)
+    : undefined;
+  return { text, roman, interrupt: entry.interrupt };
+}
+
+/** Resolve an event to its phrase (null = nothing to say). */
+export function formatGuidance(
+  event: GuidanceEvent,
+  language: GuidanceLanguage
+): GuidancePhrase | null {
+  const cat = CATALOG[language] ?? CATALOG.english;
+  switch (event.kind) {
+    case "face": {
+      const entry = cat[`face-${event.condition}`];
+      return entry ?? null;
+    }
+    case "point": {
+      const n = event.index + 1;
+      return pointText(language, cat.point!, n, event.name, event.total);
+    }
+    case "point-advance": {
+      if (event.nextName == null) {
+        const entry = cat["point-advance-last"];
+        return entry
+          ? pointText(language, entry, event.completedIndex + 1, "center", event.total)
+          : null;
+      }
+      const n = event.completedIndex + 1;
+      return pointText(language, cat["point-advance"]!, n, event.nextName, event.total);
+    }
+    case "calibration-success": {
+      const key = event.imprecise
+        ? "calibration-success-imprecise"
+        : "calibration-success";
+      const entry = cat[key];
+      return entry ? { ...entry } : null;
+    }
+    case "calibration-failed": {
+      const entry = cat["calibration-failed"];
+      return entry ? { ...entry } : null;
+    }
+    case "dwell-target": {
+      const entry = cat["dwell-target"];
+      return entry ? { ...entry } : null;
+    }
+    case "dwell-done": {
+      const key = event.success ? "dwell-done-success" : "dwell-done-failed";
+      const entry = cat[key];
+      return entry ? { ...entry } : null;
+    }
+    case "camera-started": {
+      const entry = cat["camera-started"];
+      return entry ? { ...entry } : null;
+    }
+    case "face-instructions": {
+      const entry = cat["face-instructions"];
+      return entry ? { ...entry } : null;
+    }
+    case "face-ready-hold": {
+      const entry = cat["face-ready-hold"];
+      return entry ? { ...entry } : null;
+    }
+    case "point-nudge": {
+      const n = event.index + 1;
+      const entry = cat["point-nudge"];
+      return entry ? pointText(language, entry, n, "center") : null;
+    }
+    case "validation-start": {
+      const entry = cat["validation-start"];
+      return entry ? { ...entry } : null;
+    }
+    case "validation-point": {
+      const n = event.index + 1;
+      const entry = cat["validation-point"];
+      return entry ? pointText(language, entry, n, event.name, event.total) : null;
+    }
+    case "validation-point-ok": {
+      const n = event.index + 1;
+      const entry = cat["validation-point-ok"];
+      return entry
+        ? {
+            text: entry.text.replace("{n}", String(n)),
+            roman: entry.roman?.replace("{n}", String(n)),
+          }
+        : null;
+    }
+    case "validation-point-failed": {
+      const entry = cat["validation-point-failed"];
+      return entry ? { ...entry } : null;
+    }
+    case "validation-success": {
+      const entry = cat["validation-success"];
+      return entry ? { ...entry } : null;
+    }
+    case "independent-validation-start": {
+      const entry = cat["independent-validation-start"];
+      return entry ? { ...entry } : null;
+    }
+    case "independent-validation-point": {
+      const n = event.index + 1;
+      const entry = cat["independent-validation-point"];
+      return entry ? pointText(language, entry, n, event.name) : null;
+    }
+    case "independent-validation-point-ok": {
+      const n = event.index + 1;
+      const entry = cat["independent-validation-point-ok"];
+      return entry
+        ? {
+            text: entry.text.replace("{n}", String(n)),
+            roman: entry.roman?.replace("{n}", String(n)),
+          }
+        : null;
+    }
+    case "independent-validation-point-failed": {
+      const entry = cat["independent-validation-point-failed"];
+      return entry ? { ...entry } : null;
+    }
+    case "independent-validation-success": {
+      const entry = cat["independent-validation-success"];
+      return entry ? { ...entry } : null;
+    }
+    case "independent-validation-failed": {
+      const entry = cat["independent-validation-failed"];
+      return entry ? { ...entry } : null;
+    }
+    case "calibration-restarted": {
+      const entry = cat["calibration-restarted"];
+      return entry ? { ...entry } : null;
+    }
+    case "paused": {
+      const entry = cat.paused;
+      return entry ? { ...entry } : null;
+    }
+    case "stopped": {
+      const entry = cat.stopped;
+      return entry ? { ...entry } : null;
+    }
+    case "camera-lost": {
+      const entry = cat["camera-lost"];
+      return entry ? { ...entry } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Stable dedupe key per event (face events keyed by condition). */
+function eventKey(event: GuidanceEvent): string {
+  if (event.kind === "face") return `face:${event.condition}`;
+  if (event.kind === "dwell-done") return `dwell-done:${event.success}`;
+  if (event.kind === "calibration-success")
+    return `calibration-success:${event.imprecise}`;
+  // Phase 17.1: index-bearing events must not collide across points.
+  if (event.kind === "point-nudge") return `point-nudge:${event.index}`;
+  if (event.kind === "validation-point")
+    return `validation-point:${event.index}`;
+  if (event.kind === "validation-point-ok")
+    return `validation-point-ok:${event.index}`;
+  if (event.kind === "validation-point-failed")
+    return `validation-point-failed:${event.index}`;
+  if (event.kind === "independent-validation-point")
+    return `independent-validation-point:${event.index}`;
+  if (event.kind === "independent-validation-point-ok")
+    return `independent-validation-point-ok:${event.index}`;
+  if (event.kind === "independent-validation-point-failed")
+    return `independent-validation-point-failed:${event.index}`;
+  return event.kind;
+}
+
+export function createGazeGuidanceEngine(
+  options: GuidanceEngineOptions,
+  language: GuidanceLanguage
+): GuidanceEngine {
+  const now = options.now ?? Date.now;
+  let disposed = false;
+  let lastKey: string | null = null;
+  let lastAt = 0;
+  let lastText: string | null = null;
+  let lastPhrase: GuidancePhrase | null = null;
+
+  const speakPhrase = (phrase: GuidancePhrase, onSpoken?: () => void): boolean => {
+    lastText = phrase.text;
+    lastPhrase = phrase;
+    options.speak(phrase.text, phrase.roman, phrase.interrupt === true, onSpoken);
+    return true;
+  };
+
+  return {
+    notify(event: GuidanceEvent, onSpoken?: () => void): boolean {
+      if (disposed) {
+        onSpoken?.(); // unblock speech-paced callers even when dead
+        return false;
+      }
+      const phrase = formatGuidance(event, language);
+      if (!phrase) {
+        onSpoken?.();
+        return false;
+      }
+      const key = eventKey(event);
+      const t = now();
+
+      if (event.kind === "face") {
+        const same = lastKey === key;
+        if (same && t - lastAt < FACE_SAME_REPEAT_MS) {
+          onSpoken?.();
+          return false;
+        }
+        if (!same && t - lastAt < FACE_MIN_GAP_MS) {
+          onSpoken?.();
+          return false;
+        }
+        lastKey = key;
+        lastAt = t;
+        return speakPhrase(phrase, onSpoken);
+      }
+
+      const dedupe =
+        event.kind === "dwell-target" ? DWELL_TARGET_DEDUPE_MS : EVENT_DEDUPE_MS;
+      if (lastKey === key && t - lastAt < dedupe) {
+        onSpoken?.();
+        return false;
+      }
+      lastKey = key;
+      lastAt = t;
+      return speakPhrase(phrase, onSpoken);
+    },
+
+    repeatLast(): boolean {
+      if (disposed || !lastPhrase) return false;
+      // Repeat speaks the CURRENT instruction even inside the cooldown —
+      // it is an explicit user action, not a transition.
+      options.speak(lastPhrase.text, lastPhrase.roman, false);
+      return true;
+    },
+
+    cancel(): void {
+      lastKey = null;
+      lastAt = 0;
+      lastText = null;
+      lastPhrase = null;
+      options.cancelSpeech();
+    },
+
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      lastKey = null;
+      lastAt = 0;
+      lastText = null;
+      lastPhrase = null;
+      options.cancelSpeech();
+    },
+
+    lastSpoken: () => lastText,
+  };
+}
