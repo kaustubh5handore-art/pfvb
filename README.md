@@ -25,7 +25,7 @@ works instantly.
 **Who it serves:** blind & low-vision · Deaf & hard-of-hearing · DeafBlind ·
 motor-impaired · cognitive disabilities · elderly users.
 
-## Judge demo — 5 minutes
+## Judge demo — 2.27 minutes
 
 1. **Access Mode** (`/access`): verify the owner's face → the app *speaks
    the menu* → say "navigate" → it routes you. Feel the vibration language
@@ -638,5 +638,5 @@ merge and what still needs live verification.
 - **Hackathon:** Scaler × Wispr Flow Hackathon (Round 2)
 - **Theme:** Accessible India & Multimodal Assistive AI
 - **Executive Pitch Deck (PDF):** [PFVB_Pitch_Deck_Final.pdf](PFVB_Pitch_Deck_Final.pdf)
-- **Demo Video (YouTube):** `<YOUTUBE_URL_PENDING_OWNER_UPLOAD>` (hosted externally on YouTube; video recordings are excluded from Git)
+- **Demo Video (YouTube):** [Watch Demo Video on YouTube (02:27)](https://youtu.be/1fCILNd0im8)
 - **Zero-Hardware Testbed:** Next.js PWA running on standard budget mobile and desktop browsers
