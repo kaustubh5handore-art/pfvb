@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useLiveCaptions } from "@/hooks/useLiveCaptions";
@@ -67,7 +68,15 @@ export default function CaptionsPage() {
             setRunning((r) => !r);
           }}
         >
-          {running ? "⏹ Stop captions" : "🎙 Start captions"}
+          {running ? (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="stop" size={18} style={{ marginRight: 8 }} /> Stop captions
+            </span>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="mic" size={18} style={{ marginRight: 8 }} /> Start captions
+            </span>
+          )}
         </button>
 
         {running && (

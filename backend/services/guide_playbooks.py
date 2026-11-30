@@ -32,7 +32,7 @@ PLAYBOOKS: dict[str, dict] = {
         "portal_url": "https://myaadhaar.uidai.gov.in",
         "documents": ["Aadhaar number or Aadhaar card", "Address proof in your name (electricity bill, rent agreement, bank passbook, etc.)"],
         "documents_hi": ["आधार नंबर या आधार कार्ड", "आपके नाम का पते का प्रमाण (बिजली बिल, किराया लेख, बैंक पासबुक आदि)"],
-        "fee": "No fee for the first update in a financial year",
+        "fee": "₹75 for standalone demographic/address update (separate online POI/POA document-update service is free until June 14, 2027)",
         "steps": [
             {"n": 1, "title": "Open the myAadhaar portal", "detail": "Go to myaadhaar.uidai.gov.in in any browser. The page has a blue header with the UIDAI logo.",
              "title_hi": "myAadhaar पोर्टल खोलें", "detail_hi": "किसी भी ब्राउज़र में myaadhaar.uidai.gov.in खोलें। पेज पर नीले रंग का हेडर और UIDAI का लोगो है।"},

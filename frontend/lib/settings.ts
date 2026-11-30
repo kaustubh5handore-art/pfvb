@@ -29,6 +29,12 @@ export interface Settings {
   controlEnabled: boolean; // keyboard/pointer control-event pipeline; OFF by default
   // --- Multimodal control Phase 2 (hand gesture) ---
   gestureControl: boolean; // front-camera gesture inference; OFF → no camera, no inference
+  // --- Multimodal control Phase 3 (gaze / eye) ---
+  gazeControl: boolean; // front-camera gaze dwell inference; OFF → no camera, no inference
+  // --- Multimodal control Phase 17 (audio-first gaze guidance) ---
+  gazeVoice: boolean; // spoken setup/calibration guidance via the app's own
+  //                    // browser-TTS pipeline (default ON — audio-first for
+  //                    // blind/low-vision users; no cloud, no network speech)
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +60,8 @@ export const DEFAULT_SETTINGS: Settings = {
   interactionPreference: "visual",
   controlEnabled: false, // multimodal control ships DISABLED (Phase 1 foundation)
   gestureControl: false, // hand-gesture control ships DISABLED (Phase 2)
+  gazeControl: false, // gaze dwell control ships DISABLED (Phase 3)
+  gazeVoice: true, // spoken gaze guidance ON by default (Phase 17, audio-first)
 };
 
 const STORAGE_KEY = "pathfinder_settings";

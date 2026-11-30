@@ -66,6 +66,24 @@ export function setEnabledRemoteModalities(list: ControlModality[]): void {
   enabledRemoteModalities = [...list];
 }
 
+/**
+ * Phase 16: ADDITIVE modality lifecycle. The adapters previously each called
+ * `setEnabledRemoteModalities([theirModality])` on start — a full REPLACE —
+ * so starting Gesture Control while Gaze was running silently DISABLED gaze
+ * at the safety gate ("modality disabled: gaze") even though its panel still
+ * showed ON. Adapters now enable/disable their OWN modality only; the
+ * replace-style setter remains for tests and full resets.
+ */
+export function enableRemoteModality(modality: ControlModality): void {
+  if (!enabledRemoteModalities.includes(modality)) {
+    enabledRemoteModalities = [...enabledRemoteModalities, modality];
+  }
+}
+
+export function disableRemoteModality(modality: ControlModality): void {
+  enabledRemoteModalities = enabledRemoteModalities.filter((m) => m !== modality);
+}
+
 export function getEnabledRemoteModalities(): ControlModality[] {
   return [...enabledRemoteModalities];
 }

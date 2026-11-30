@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 /**
  * FoundBanner — shown on every PFVB page when the device owner has saved
@@ -34,11 +35,11 @@ export default function FoundBanner() {
   return (
     <div className="found-banner" role="region" aria-label="Found phone information">
       <span className="found-banner-text">
-        📱 This phone belongs to <strong>{owner.name}</strong>. Please help
+        <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> This phone belongs to <strong>{owner.name}</strong>. Please help
         return it —
       </span>
       <a className="found-banner-call" href={`tel:${owner.phone}`}>
-        📞 Tap to call
+        <BwIcon name="phone" size={14} style={{ marginRight: 6 }} /> Tap to call
       </a>
       <button
         type="button"

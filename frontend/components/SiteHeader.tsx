@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression } from "@/components/agent/AgentExpression";
 
 /**
  * Sticky frosted site header — the PFVB brand mark plus a small, quiet nav.
@@ -91,7 +93,7 @@ export default function SiteHeader() {
             Accessibility
           </Link>
           <Link href="/dora" className="dora-launcher" aria-label="Talk to Dora, the PFVB assistant" data-pfvb-control="ask">
-            🎙 Dora
+            <AgentExpression state="idle" size={20} variant="compact" animated={false} style={{ marginRight: 6 }} /> Dora
           </Link>
           <Link href="/navigate" className="btn-primary">
             Start Navigating

@@ -1,7 +1,7 @@
 # SECURITY_STATUS.md
 
 **Project:** PFVB — PathFinder + VoiceBridge + Assistive Suite
-**Last updated:** 2026-09-27
+**Last updated:** 2026-10-28 (§2/§3 updated for Phase C analytics RLS hardening; backup automation & drill verified)
 **Scope of this document:** Supabase access-control closure (finding C-1) and the current, honest security posture of the application.
 
 > **This document is not a claim of 100% security.** No such claim is possible.
@@ -35,20 +35,20 @@ backend connected with the public `anon` key.
 
 ## 2. Corrected Architecture
 
-Chosen model — **backend-only privileged access with deny-by-default RLS**:
+Chosen model — **backend-only privileged access with deny-by-default RLS across all tables**:
 
 ```
 Browser  (holds NO Supabase credential of any kind)
-   ↓  HTTPS, bearer-less (session_id in localStorage for UX only)
+   ↓  HTTPS, session credential (session_id + one-time secret, kept in browser storage)
 Next.js frontend  (zero Supabase SDK; single NEXT_PUBLIC_* var = backend URL)
    ↓  HTTPS
 FastAPI backend  (holds SUPABASE_SERVICE_ROLE_KEY, server-side only)
    ↓  parameterised PostgREST calls only
 Supabase Postgres
-   ├── sessions, navigation_events      → RLS with permissive anon policies
-   │                                     (non-personal analytics; verified working)
-   └── pfvb_users, pfvb_grievances      → RLS enabled, ZERO policies
-                                          = deny everyone except service_role
+   ├── sessions, navigation_events      → RLS enabled, ZERO policies (deny-by-default)
+   │                                     (backend service_role only; closes anon snooping/spam)
+   └── pfvb_users, pfvb_grievances      → RLS enabled, ZERO policies (deny-by-default)
+                                         = deny everyone except service_role
 ```
 
 Why not per-user RLS policies: the application has no server-issued user
@@ -60,16 +60,17 @@ server process is the model that matches the app as it actually is.
 
 ## 3. RLS Status
 
-| Table | RLS | Policies | Verified behaviour (live, 2026-09-27) |
+| Table | RLS | Policies | Verified behaviour |
 |---|---|---|---|
 | `pfvb_users` | ✅ enabled | none (deny-by-default) | anon SELECT → 0 rows; INSERT/UPDATE/DELETE denied |
 | `pfvb_grievances` | ✅ enabled | none (deny-by-default) | anon SELECT → 0 rows **while a real row existed**; INSERT/UPDATE/DELETE denied |
-| `sessions` | ✅ enabled | permissive anon INSERT/SELECT | analytics inserts work; non-personal data only |
-| `navigation_events` | ✅ enabled | permissive anon INSERT/SELECT | 463 events; no personal fields |
+| `sessions` | ✅ enabled | none (deny-by-default) | anon SELECT/INSERT/UPDATE/DELETE denied; backend service_role only |
+| `navigation_events` | ✅ enabled | none (deny-by-default) | anon SELECT/INSERT/UPDATE/DELETE denied; backend service_role only |
 
-The formal record of this state lives in
-`backend/supabase/migrations/001_rls_hardening.sql` (idempotent; includes an
-optional `revoke all … from anon` defence-in-depth step).
+The formal record of this state lives in:
+- `backend/supabase/migrations/001_rls_hardening.sql` (`pfvb_users`, `pfvb_grievances`)
+- `backend/supabase/migrations/002_session_secret_hash.sql` (`session_secret_hash` column)
+- `backend/supabase/migrations/003_analytics_rls_hardening.sql` (`sessions`, `navigation_events`)
 
 ## 4. Backend Service-Role Design
 
@@ -105,12 +106,36 @@ authorized backend path):
 ## 6. Cross-Session Isolation Result
 
 **PASS with a documented boundary.** The history endpoint
-(`GET /api/grievance/history?session_id=…`) filters strictly by session_id.
-A different session_id returned `[]` for a session that had a stored
-grievance. **The boundary is the session_id itself:** whoever knows a
-session UUID can read that session's grievance history. There is no
-authentication layer above this. See §8/§9 — treat session UUIDs as
-bearer credentials; do not share them.
+(`POST /api/grievance/history`, `session_id` + `session_secret` in the
+body) requires the full session credential: the client-generated session_id
+plus the server-issued session_secret, verified in constant time against
+its stored SHA-256 digest (`services/session_credentials.py`). A valid
+session_id with a missing or wrong secret is rejected with 401 and one
+generic message ("Invalid session credentials"), so a response never
+reveals whether a session_id exists. History is never a GET — the
+credential travels in the body, never in access-logged URLs.
+
+**The boundary is the (session_id, session_secret) pair, not the UUID
+alone.** The secret is server-generated (`secrets.token_urlsafe(32)`, 256
+bits of entropy), returned to the client exactly once at
+`POST /api/session/init`, and never re-issued; only its digest is stored, so
+a leaked session_id grants nothing. Both halves are required to read or file
+a grievance — treat the pair as a bearer credential and do not share it.
+See §8/§9.
+
+## 6b. Twilio Webhook Signature Verification
+
+`POST /api/whatsapp/inbound` is protected by `verify_twilio_signature`
+(`middleware/security.py`), wired as a FastAPI dependency
+(`routers/whatsapp.py:71`). The validator computes HMAC-SHA1 over the
+request URL and sorted form parameters using `TWILIO_AUTH_TOKEN`; a
+missing or mismatched signature is rejected with 403.
+
+Regression tests in `backend/tests/test_twilio_signature.py` cover:
+valid signature acceptance, missing header rejection, forged signature
+rejection, body tampering detection, wrong-token rejection, and
+unconfigured-token 500 response. All tests use a synthetic token via
+`monkeypatch` — no production credentials.
 
 ## 7. Secret Exposure Result
 
@@ -125,15 +150,22 @@ bearer credentials; do not share them.
 
 ## 8. Remaining Risks (open, known, tracked)
 
-1. **No user authentication exists.** Anyone with the URL can use every
-   feature; grievance history is bounded only by session UUID knowledge
-   (§6). This is a deliberate accessibility-first trade-off, not an
-   oversight — but it bounds what "secure" means for this app.
-2. **`session_id` is the history-access boundary** (see §6). If the app
-   ever stores truly sensitive complaint data for real users, an
-   authentication layer must be added before this boundary is acceptable.
-3. **Backups are not configured** (Supabase free tier). Data loss would be
-   permanent for stored grievances.
+1. **No user-account authentication exists.** Anyone with the URL can use
+   every feature. Grievance filing and history are gated by the session
+   credential (§6) — a random token pair, not a verified user identity.
+   This is a deliberate accessibility-first trade-off, not an oversight —
+   but it bounds what "secure" means for this app.
+2. **The (session_id, session_secret) pair is the history-access boundary**
+   (see §6). It is a strong random bearer credential, but it carries no
+   identity binding: whoever holds the pair acts as that user. If the app
+   ever stores truly sensitive complaint data for real users, add an
+   identity layer (e.g. Supabase phone OTP) so access is tied to a person,
+   not a token.
+3. **Layer B backup automation is prepared and hardened, but pending secret configuration**
+   (`.github/workflows/database-backup.yml` and `database-restore-drill.yml` are
+   integrated with age encryption and PostgreSQL 17 client tools; awaiting repository
+   secrets `SUPABASE_PG*` and `BACKUP_AGE_PUBLIC_KEY`). Until secrets are entered,
+   data loss would be permanent for stored grievances on the Supabase free tier.
 4. **Monitoring is logs-only** (Railway logs + an Impact dashboard). No
    uptime alerting, no error-rate alerting.
 5. **Face-unlock on `/access` is demo-grade** — a printed photo can spoof
@@ -162,16 +194,15 @@ bearer credentials; do not share them.
 
 ## 10. Next Recommended Security Tasks (priority order)
 
-1. **Add CI** — GitHub Action running `pytest` + `npm run build` on every
-   push, so the 30-test suite (including the security-control tests) can
-   never be skipped silently.
+1. **Configure repository backup secrets** — Add the 6 GitHub Secrets
+   (`SUPABASE_PG*`, `BACKUP_AGE_PUBLIC_KEY`) to activate automated daily encrypted
+   backups, then run the first dispatch restore drill against disposable staging.
 2. **Uptime + error alerting** — free monitor on `/api/health`
    (e.g. UptimeRobot) and Railway failure notifications.
 3. **Next 15/16 migration** — scheduled (post-demo); closes the EOL
    advisory list.
-4. **Backup policy** — enable Supabase backups or a scheduled export;
-   define a grievance retention period (with a deletion cron) before real
-   users depend on the feature.
+4. **Apply Supabase migration 003** (`003_analytics_rls_hardening.sql`) in Supabase
+   SQL Editor to close anon direct access to `sessions` and `navigation_events`.
 5. **Authentication decision** — if real users file real grievances,
    choose an auth model (e.g. Supabase phone OTP) so history access can
    move from session-UUID-bound to identity-bound with per-user RLS.

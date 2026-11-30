@@ -6,13 +6,15 @@
 # is a faithful, safe PFVB schema:
 #
 #   1. all four application tables exist
-#   2. RLS is enabled on pfvb_users / pfvb_grievances
-#   3. the policy set is still EMPTY (deny-by-default; zero policies is
-#      the intended final state — no "USING (true)" permissiveness)
+#   2. RLS is enabled on all four application tables (pfvb_users, pfvb_grievances,
+#      sessions, navigation_events)
+#   3. the policy set is EMPTY (deny-by-default; zero policies is
+#      the intended final state across all application tables — no "USING (true)"
+#      permissiveness or public anon access)
 #   4. pfvb_users.session_secret_hash exists
 #   5. every stored secret digest matches the Phase B format
 #      ^sha256$[0-9a-f]{64}$  (i.e. no plaintext secrets were stored)
-#   6. reports grievance/user row counts (informational)
+#   6. reports grievance/user/session/event row counts (informational)
 #
 # Usage (connection taken from the standard libpq environment):
 #   PGHOST=... PGPORT=5432 PGUSER=... PGPASSWORD=... PGDATABASE=... \
@@ -42,8 +44,8 @@ for t in sessions navigation_events pfvb_users pfvb_grievances; do
   pass "table ${t} exists"
 done
 
-# --- 2. RLS enabled on the sensitive tables ----------------------------------
-for t in pfvb_users pfvb_grievances; do
+# --- 2. RLS enabled on all application tables --------------------------------
+for t in pfvb_users pfvb_grievances sessions navigation_events; do
   rls="$(psqlq -c "select c.relrowsecurity from pg_class c \
                    join pg_namespace n on n.oid = c.relnamespace \
                    where n.nspname='public' and c.relname='${t}'")"
@@ -51,12 +53,12 @@ for t in pfvb_users pfvb_grievances; do
   pass "RLS enabled on ${t}"
 done
 
-# --- 3. deny-by-default policy set (must be EMPTY) ---------------------------
+# --- 3. deny-by-default policy set (must be EMPTY across all tables) ----------
 policies="$(psqlq -c "select count(*) from pg_policies \
                       where schemaname='public' \
-                        and tablename in ('pfvb_users','pfvb_grievances')")"
-[ "${policies}" = "0" ] || fail "found ${policies} RLS policy/policies on pfvb_users/pfvb_grievances — deny-by-default violated"
-pass "zero RLS policies on pfvb_users/pfvb_grievances (deny-by-default intact)"
+                        and tablename in ('pfvb_users','pfvb_grievances','sessions','navigation_events')")"
+[ "${policies}" = "0" ] || fail "found ${policies} RLS policy/policies on application tables — deny-by-default violated"
+pass "zero RLS policies on all four tables (deny-by-default intact)"
 
 # --- 4. Phase B column exists -------------------------------------------------
 col="$(psqlq -c "select count(*) from information_schema.columns \
@@ -79,8 +81,9 @@ pass "every non-null session_secret_hash is a sha256-hex digest (no plaintext se
 # --- 6. recoverable data (informational) -------------------------------------
 users="$(psqlq -c "select count(*) from pfvb_users")"
 grievances="$(psqlq -c "select count(*) from pfvb_grievances")"
+sessions="$(psqlq -c "select count(*) from sessions")"
 events="$(psqlq -c "select count(*) from navigation_events")"
-echo "INFO: restored row counts — pfvb_users=${users}, pfvb_grievances=${grievances}, navigation_events=${events}"
+echo "INFO: restored row counts — pfvb_users=${users}, pfvb_grievances=${grievances}, sessions=${sessions}, navigation_events=${events}"
 
 echo ""
 echo "RESTORE VERIFICATION: ALL CHECKS PASSED"

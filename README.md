@@ -223,11 +223,16 @@ pfvb/
 │   ├── routers/
 │   │   ├── navigate.py           # POST /api/navigate/analyze
 │   │   ├── analytics.py          # GET /api/analytics/stats
+│   │   ├── tts.py                # POST /api/tts
 │   │   ├── guide.py              # GET /api/guide/services[/{id}], POST /api/guide/screen
 │   │   ├── ask.py                # POST /api/ask
 │   │   ├── document.py           # POST /api/document
-│   │   ├── grievance.py          # POST /api/grievance, GET /api/grievance/history
+│   │   ├── grievance.py          # POST /api/grievance, POST /api/grievance/history
+│   │   ├── session.py            # POST /api/session/init (Phase B credential)
 │   │   └── whatsapp.py           # POST /api/whatsapp/inbound
+│   │   ├── identify.py           # POST /api/identify (currency)
+│   │   ├── simplify.py           # POST /api/simplify
+│   │   └── verify.py             # POST /api/verify/face
 │   ├── services/
 │   │   ├── gemini_vision.py      # Gemini Vision (Navigate)
 │   │   ├── gemini_text.py        # Gemini text + document vision (Ask/Document/Grievance)
@@ -237,7 +242,9 @@ pfvb/
 │   │   ├── audio_convert.py      # ogg → wav for Bhashini
 │   │   ├── priority_queue.py     # Danger level detection (Navigate)
 │   │   ├── cache.py              # Redis + memory fallback (Navigate)
-│   │   └── db.py                 # Supabase: sessions/events + users/grievances
+│   │   ├── db.py                 # Supabase: sessions/events + users/grievances
+│   │   ├── guide_playbooks.py    # Curated Portal Guide step playbooks
+│   │   └── tts.py                # Sarvam cloud TTS (audio synthesis)
 │   ├── middleware/security.py    # Rate limiting, CORS, sanitisation, Twilio signature check
 │   ├── tests/test_navigate.py    # pytest suite
 │   └── requirements.txt
@@ -331,8 +338,13 @@ Response: `{ "guidance": "...", "risk_flag": "low" }`.
 //             "subject": "...", "formal_complaint_text": "...", "missing_information": [] }
 ```
 
-### `GET /api/grievance/history?session_id=...`
-Returns past grievances for that session/phone number, newest first.
+### `POST /api/grievance/history`
+Body: `{ "session_id": "<uuid>", "session_secret": "<secret>" }` — both
+halves of the session credential are required (a valid session_id with a
+wrong or missing secret is rejected with a generic 401). Returns past
+grievances for that session, newest first. It is a POST by security design:
+the credential travels in the body, never in access-logged URLs. See
+SECURITY_STATUS.md §6.
 
 ### `POST /api/whatsapp/inbound`
 Twilio webhook (signature-verified). Handles plain text, voice notes,
@@ -438,10 +450,71 @@ cd backend
 pytest -v
 ```
 
-### Docker alternative
+Frontend tests:
 
 ```bash
+cd frontend
+npx vitest run
+npm run lint
+npm run build
+npm run a11y
+```
+
+### 6. CI
+
+A GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push
+and pull request. It has two jobs:
+
+- **backend** — installs `backend/requirements.txt` and runs `pytest -v`
+- **frontend** — installs with `npm ci`, then runs Vitest, lint, build, and
+  the accessibility check
+
+The workflow uses `contents: read` permissions and contains no deployment
+or publishing steps.
+
+### Docker Compose (Full Stack Startup)
+
+You can launch the complete, production-grade PFVB stack (Frontend, Backend, and Redis) with a single command:
+
+```bash
+# Optional: copy sample environment variables (safe defaults are built-in)
+cp .env.example .env
+
+# Build and start all services
 docker compose up --build
+```
+
+**Services launched:**
+- **Frontend (Next.js 14 Web App):** [http://localhost:3000](http://localhost:3000)
+- **Backend API (FastAPI + Uvicorn):** [http://localhost:8000](http://localhost:8000) (Interactive Swagger docs: [http://localhost:8000/docs](http://localhost:8000/docs))
+- **Redis (In-memory cache & rate limiter):** `localhost:6379`
+
+> **Zero-Secret Startup Guarantee:** The application starts gracefully even without secret API keys. If `GEMINI_API_KEY` or `SARVAM_API_KEY` are not provided, PFVB automatically activates its local fallback engines (on-device motion pre-alerting, Web Speech API Indic TTS, and local storage state), allowing full local UI evaluation and gaze testing.
+
+---
+
+## Testing & Verification
+
+PFVB has extensive automated test coverage across both frontend and backend pipelines.
+
+### Frontend Test Suite (776 tests across 40 files)
+```bash
+cd frontend
+# Run full Vitest suite
+npm test
+# Or run focused gaze and accessibility tests
+npx vitest run tests/gaze-onnx-contract.test.ts tests/gaze-blink-and-pipeline.test.ts tests/gaze-panel.test.tsx
+# Verify Next.js production build (29 prerendered static routes)
+npm run build
+```
+
+### Backend Test Suite (150 tests across 16 test files)
+```bash
+cd backend
+# Activate virtual environment
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+# Run pytest with async and security assertions
+pytest -v
 ```
 
 ---
@@ -536,6 +609,17 @@ Clearly labelled "DEMO" so it is never mistaken for live analysis.
 
 ---
 
+## Future Roadmap (v3.5 – v4.0)
+
+| Version | Focus Area | Planned Features |
+|---|---|---|
+| **v3.5** | Wearable BLE Trigger | Lightweight physical BLE ring button to trigger instant obstacle descriptions hands-free without touching the phone. |
+| **v3.6** | Edge Vision Quantization | On-device quantized MobileNet / YOLO11n running in WebGPU for 100% offline obstacle segmentation. |
+| **v3.8** | CPGRAMS Direct Filing | Automated citizen grievance ticket submission via direct government API integration with DigiLocker document sync. |
+| **v4.0** | Haptic Vest Protocol | Open hardware protocol to send directional vibration pulses to wearable haptic sleeves and belts for DeafBlind outdoor mobility. |
+
+---
+
 ## Troubleshooting
 
 Every real error hit getting this running locally (Python 3.14 wheel
@@ -549,6 +633,10 @@ See [AI_DECLARATION.md](AI_DECLARATION.md) for what was built with AI assistance
 and what was manually verified — including an addendum on the VoiceBridge
 merge and what still needs live verification.
 
-## Team / Track
+## Hackathon Submission & Deliverables
 
-Accessible India — CodeMyFYP Hack26.
+- **Hackathon:** Scaler × Wispr Flow Hackathon (Round 2)
+- **Theme:** Accessible India & Multimodal Assistive AI
+- **Executive Pitch Deck (PDF):** [PFVB_Pitch_Deck_Final.pdf](PFVB_Pitch_Deck_Final.pdf)
+- **Demo Video (YouTube):** `<YOUTUBE_URL_PENDING_OWNER_UPLOAD>` (hosted externally on YouTube; video recordings are excluded from Git)
+- **Zero-Hardware Testbed:** Next.js PWA running on standard budget mobile and desktop browsers

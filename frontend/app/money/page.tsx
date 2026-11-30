@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -136,14 +137,14 @@ export default function MoneyPage() {
         {!cameraOn && (
           <div className="guide-step-actions">
             <button type="button" className="btn-primary" onClick={startCamera}>
-              📷 Take a photo of the note
+              <BwIcon name="camera" size={16} style={{ marginRight: 6 }} /> Take a photo of the note
             </button>
             <button
               type="button"
               className="btn-secondary"
               onClick={() => fileInputRef.current?.click()}
             >
-              🖼 Upload a photo
+              <BwIcon name="image" size={16} style={{ marginRight: 6 }} /> Upload a photo
             </button>
             <input
               ref={fileInputRef}

@@ -46,7 +46,9 @@ async def init_session(request: Request, body: SessionInitRequest) -> SessionIni
     try:
         created = await db.create_web_session(str(body.session_id), hash_session_secret(secret))
     except Exception as exc:  # noqa: BLE001 — Supabase outage must not leak internals
-        logger.warning("session init unavailable: %s", type(exc).__name__)
+        err_msg = getattr(exc, "message", None) or str(exc)
+        err_code = getattr(exc, "code", None)
+        logger.warning("session init unavailable: %s (code: %s, message: %s)", type(exc).__name__, err_code, err_msg)
         raise HTTPException(
             status_code=503, detail="Session service temporarily unavailable."
         ) from exc

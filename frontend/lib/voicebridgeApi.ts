@@ -1,5 +1,5 @@
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+import { getBackendUrl } from "./backendUrl";
+export { getBackendUrl };
 
 // 45s rather than a shorter default: gemini-3.6-flash reasons internally
 // before responding on harder prompts (dense images, longer complaints),
@@ -34,12 +34,69 @@ export interface GrievanceHistoryItem extends GrievanceResponse {
   created_at: string;
 }
 
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function handle<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
-    throw new Error(detail?.detail ?? `Backend error ${response.status}`);
+    throw new ApiError(response.status, detail?.detail ?? `Backend error ${response.status}`);
   }
   return response.json();
+}
+
+/** Plain-language message for a failed document read.
+ *
+ *  Categories are taken from the verified /api/document contract:
+ *  400 unsupported file type and 413 oversize come from
+ *  validate_image_upload, 429 covers both the 10/minute rate limit and
+ *  Gemini quota exhaustion, 5xx is a server failure; the 45s client cap
+ *  surfaces as a DOMException "TimeoutError" that never reaches the
+ *  backend. Pure and status-driven — raw exception text, stack traces
+ *  and backend detail strings are never shown to the user. */
+export function documentErrorMessage(err: unknown, isOnline: boolean): string {
+  if (err instanceof ApiError) {
+    if (err.status === 400) {
+      return "I can only read JPEG, PNG or WEBP photos. Please pick a photo in one of those formats.";
+    }
+    if (err.status === 413) {
+      return "That photo file is too large. Please pick a smaller photo.";
+    }
+    if (err.status === 429) {
+      return "PFVB is at its request limit right now — please try again in a few minutes.";
+    }
+    if (err.status === 504) {
+      return "PFVB took too long to read that document. Please try again.";
+    }
+    if (err.status >= 500) {
+      return "Something went wrong on our side. Please try again in a moment.";
+    }
+    return "I couldn't read that document. Please try again in better light, with the whole document in frame.";
+  }
+  // Client-side 45s cap (readDocument's AbortSignal.timeout): the request
+  // never completed, so this is a timeout — not an unreadable photo.
+  if (
+    typeof DOMException !== "undefined" &&
+    err instanceof DOMException &&
+    err.name === "TimeoutError"
+  ) {
+    return "PFVB took too long to read that document. Please try again.";
+  }
+  if (!isOnline) {
+    return "You're offline. Reading a document needs the internet — on-device tools like captions and SOS still work.";
+  }
+  if (err instanceof TypeError) {
+    // fetch() rejects with TypeError when the network itself fails.
+    return "I couldn't reach PFVB. Please check your internet connection and try again.";
+  }
+  return "I couldn't read that document. Please try again in a moment.";
 }
 
 export async function askQuestion(
@@ -47,7 +104,7 @@ export async function askQuestion(
   language: string,
   signal?: AbortSignal
 ): Promise<AskResponse> {
-  const response = await fetch(`${BACKEND_URL}/api/ask`, {
+  const response = await fetch(`${getBackendUrl()}/api/ask`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, language }),
@@ -61,7 +118,7 @@ export async function readDocument(file: File, language: string): Promise<Docume
   const form = new FormData();
   form.append("file", file);
   form.append("language", language);
-  const response = await fetch(`${BACKEND_URL}/api/document`, {
+  const response = await fetch(`${getBackendUrl()}/api/document`, {
     method: "POST",
     body: form,
     signal: AbortSignal.timeout(45000),
@@ -74,7 +131,7 @@ export async function fileGrievance(
   language: string,
   credentials: SessionCredentials
 ): Promise<GrievanceResponse> {
-  const response = await fetch(`${BACKEND_URL}/api/grievance`, {
+  const response = await fetch(`${getBackendUrl()}/api/grievance`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -95,7 +152,7 @@ export async function getGrievanceHistory(
   // URL, where access logs and proxies would record it. Phase B adds the
   // server-issued session_secret to the body — a leaked session_id alone
   // no longer grants access to a session's history.
-  const response = await fetch(`${BACKEND_URL}/api/grievance/history`, {
+  const response = await fetch(`${getBackendUrl()}/api/grievance/history`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -148,7 +205,7 @@ function loadStoredSession(): StoredSession | null {
 }
 
 async function initSession(sessionId: string): Promise<string> {
-  const response = await fetch(`${BACKEND_URL}/api/session/init`, {
+  const response = await fetch(`${getBackendUrl()}/api/session/init`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: sessionId }),

@@ -2,6 +2,10 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression, type AgentExpressionState } from "@/components/agent/AgentExpression";
+
+import { getBackendUrl } from "@/lib/backendUrl";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -14,8 +18,6 @@ import { LANG_TO_LOCALE } from "@/lib/languageLocale";
  * the backend (Gemini); the read-out uses the standard voice pipeline.
  */
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
 
 export default function SimplifyPage() {
   const [language, setLanguage] = useState<Language>("english");
@@ -31,7 +33,7 @@ export default function SimplifyPage() {
     setSimple(null);
     try {
       const locale = LANG_TO_LOCALE[language];
-      const response = await fetch(`${BACKEND_URL}/api/simplify`, {
+      const response = await fetch(`${getBackendUrl()}/api/simplify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, language: locale.split("-")[0] }),
@@ -50,6 +52,14 @@ export default function SimplifyPage() {
     }
   }, [text, language]);
 
+  const simplifyExpressionState: AgentExpressionState = error
+    ? "error"
+    : loading
+      ? "processing"
+      : simple
+        ? "success"
+        : "idle";
+
   return (
     <main>
       <header className="navigate-header">
@@ -60,6 +70,9 @@ export default function SimplifyPage() {
       </header>
 
       <div className="vb-panel">
+        <div style={{ display: "flex", justifyContent: "center", margin: "0.5rem 0 1rem" }}>
+          <AgentExpression state={simplifyExpressionState} size={52} animated />
+        </div>
         <p className="vb-hint">
           For users with cognitive or learning disabilities: paste a difficult
           government letter, notice, or webpage text. PFVB rewrites it in very
@@ -86,21 +99,30 @@ export default function SimplifyPage() {
           onClick={simplify}
           disabled={loading || text.trim().length < 10}
         >
-          {loading ? "Simplifying…" : "✨ Simplify this text"}
+          {loading ? (
+            "Simplifying…"
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="sparkles" size={18} style={{ marginRight: 8 }} /> Simplify this text
+            </span>
+          )}
         </button>
 
         {error && <div className="vb-answer-box vb-warn" role="alert">{error}</div>}
 
         {simple && (
           <div className="vb-answer-box" aria-live="polite">
-            {simple}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: "0.5rem" }}>
+              <AgentExpression state="success" size={28} animated={false} style={{ marginTop: 2 }} />
+              <div style={{ flex: 1 }}>{simple}</div>
+            </div>
             <div className="guide-step-actions">
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => speak(simple, "normal")}
               >
-                🔊 Read this aloud
+                <BwIcon name="volume" size={16} style={{ marginRight: 6 }} /> Read this aloud
               </button>
             </div>
           </div>

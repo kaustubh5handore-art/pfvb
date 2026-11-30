@@ -311,6 +311,77 @@ def test_filing_missing_secret_rejected():
     assert resp.status_code == 422
 
 
+# --- Database failures: infrastructure errors are never auth results --------
+
+
+def test_credential_lookup_outage_is_503_not_401():
+    """A Supabase outage during credential verification must answer 503 on
+    BOTH grievance endpoints — never 401 (which would misreport a service
+    failure as bad credentials) and never a raw 500 with internals."""
+    with patch(
+        "services.db.get_user_credential",
+        new=AsyncMock(side_effect=RuntimeError("db down")),
+    ):
+        history = client.post(
+            "/api/grievance/history",
+            json={"session_id": SESSION_A, "session_secret": SECRET_A},
+        )
+        filing = client.post(
+            "/api/grievance",
+            json={"spoken_complaint": "x", "language": "en",
+                  "session_id": SESSION_A, "session_secret": SECRET_A},
+        )
+    assert history.status_code == 503
+    assert filing.status_code == 503
+    for resp in (history, filing):
+        assert resp.json() == {"detail": "Session service temporarily unavailable."}
+        assert "db down" not in resp.text
+        assert "RuntimeError" not in resp.text
+
+
+def test_history_db_outage_returns_empty_list_not_500():
+    """History degrades to [] when Supabase fails so the page still renders
+    instead of surfacing a raw 500."""
+    with patch(
+        "services.db.get_user_credential",
+        new=AsyncMock(return_value=cred_row(SESSION_A, SECRET_A)),
+    ), patch(
+        "services.db.get_grievances_for_user",
+        new=AsyncMock(side_effect=RuntimeError("db down")),
+    ):
+        resp = client.post(
+            "/api/grievance/history",
+            json={"session_id": SESSION_A, "session_secret": SECRET_A},
+        )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+def test_filing_save_failure_is_502_with_safe_detail():
+    """A failed grievance save answers 502 with the honest, generic message;
+    database internals never reach the client."""
+    with patch(
+        "services.db.get_user_credential",
+        new=AsyncMock(return_value=cred_row(SESSION_A, SECRET_A)),
+    ), patch(
+        "routers.grievance.generate_grievance_fields",
+        new=MagicMock(return_value={"subject": "s", "formal_complaint_text": "t"}),
+    ), patch(
+        "services.db.save_grievance",
+        new=AsyncMock(side_effect=RuntimeError("relation does not exist")),
+    ):
+        resp = client.post(
+            "/api/grievance",
+            json={"spoken_complaint": "my pension is delayed", "language": "en",
+                  "session_id": SESSION_A, "session_secret": SECRET_A},
+        )
+    assert resp.status_code == 502
+    assert "relation does not exist" not in resp.text
+    assert resp.json()["detail"] == (
+        "Could not save the complaint right now. It was understood — please try again shortly."
+    )
+
+
 # --- Hygiene: secrets never in logs or URLs ---------------------------------
 
 

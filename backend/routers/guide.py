@@ -181,11 +181,13 @@ def _sanitize_analysis(data: dict, language: str) -> ScreenResponse:
 
 
 @router.get("/services")
+@router.get("/playbooks", include_in_schema=False)
 def list_guide_services() -> list[dict]:
     return guide_playbooks.list_services()
 
 
 @router.get("/services/{service_id}")
+@router.get("/playbooks/{service_id}", include_in_schema=False)
 def get_guide_service(service_id: str) -> dict:
     playbook = guide_playbooks.get_playbook(service_id)
     if playbook is None:

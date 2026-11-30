@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 import { vibrate } from "@/lib/haptics";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -17,7 +18,8 @@ import { useVoiceOutput } from "@/hooks/useVoiceOutput";
 
 interface JobCard {
   id: string;
-  emoji: string;
+  iconName: BwIconName;
+  emoji?: string;
   title: string;
   speak: string;
   link: string;
@@ -28,7 +30,7 @@ interface JobCard {
 const CARDS: JobCard[] = [
   {
     id: "nhfdc",
-    emoji: "🏛",
+    iconName: "building",
     title: "Government: NHFDC",
     speak:
       "N H F D C — the government corporation for persons with disabilities. Skill training, loans for self-employment, and job assistance.",
@@ -42,7 +44,7 @@ const CARDS: JobCard[] = [
   },
   {
     id: "youth4jobs",
-    emoji: "🤝",
+    iconName: "handshake",
     title: "Youth4Jobs",
     speak:
       "Youth4Jobs — a non-profit that trains and places persons with disabilities in companies, free of cost.",
@@ -56,7 +58,7 @@ const CARDS: JobCard[] = [
   },
   {
     id: "linkedin",
-    emoji: "💼",
+    iconName: "briefcase",
     title: "LinkedIn — disability jobs",
     speak:
       "LinkedIn job search with the word disability-friendly. Companies with inclusive hiring policies post here.",
@@ -70,7 +72,7 @@ const CARDS: JobCard[] = [
   },
   {
     id: "freelance",
-    emoji: "💻",
+    iconName: "laptop",
     title: "Freelance from home",
     speak:
       "Freelancing — work from home on Upwork, Fiverr, or Freelancer. Writing, data entry, design, coding, translation.",
@@ -84,7 +86,7 @@ const CARDS: JobCard[] = [
   },
   {
     id: "swayam",
-    emoji: "🎓",
+    iconName: "graduation",
     title: "Free skill courses",
     speak:
       "S W A Y A M — the government's free online course platform. Certificates from recognized universities, free to learn.",
@@ -98,7 +100,7 @@ const CARDS: JobCard[] = [
   },
   {
     id: "search",
-    emoji: "🔎",
+    iconName: "search",
     title: "More options near me",
     speak:
       "Search for disability jobs and work-from-home jobs near your city.",
@@ -171,7 +173,7 @@ export default function JobsPage() {
                 aria-expanded={openCard === card.id}
                 aria-label={`${card.title}. ${card.speak}`}
               >
-                <span className="transport-emoji" aria-hidden="true">{card.emoji}</span>
+                <span className="transport-emoji" aria-hidden="true"><BwIcon name={card.iconName} size={28} /></span>
                 <h3>{card.title}</h3>
                 <p>{card.speak}</p>
               </button>

@@ -27,18 +27,21 @@ export function useSpeechInput(language: string) {
   const [transcript, setTranscript] = useState("");
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [supported, setSupported] = useState(true);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
-  const getRecognitionCtor = (): (new () => SpeechRecognitionLike) | null => {
+  const getRecognitionCtor = useCallback((): (new () => SpeechRecognitionLike) | null => {
     if (typeof window === "undefined") return null;
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-  };
+  }, []);
 
-  const supported = getRecognitionCtor() !== null;
+  useEffect(() => {
+    setSupported(getRecognitionCtor() !== null);
+  }, [getRecognitionCtor]);
 
   const start = useCallback(() => {
     const Ctor = getRecognitionCtor();

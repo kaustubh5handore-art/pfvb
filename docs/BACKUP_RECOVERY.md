@@ -126,8 +126,9 @@ in mind.
 5. Verify the restored target:
    `PGHOST=<staging> PGPORT=... PGUSER=... PGPASSWORD=... PGDATABASE=postgres \
     ./scripts/backup/verify_restore.sh`
-   It checks: all four tables exist; RLS enabled on `pfvb_users` /
-   `pfvb_grievances`; policy set still empty (deny-by-default);
+   It checks: all four tables exist; RLS enabled on all four application tables
+   (`pfvb_users`, `pfvb_grievances`, `sessions`, `navigation_events`); policy set
+   empty (deny-by-default across all tables);
    `session_secret_hash` column exists; every stored digest matches
    `^sha256$<64 hex>` (no plaintext secrets); row counts reported.
 6. Run the application test suite against the restored database

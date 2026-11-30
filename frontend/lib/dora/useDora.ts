@@ -36,28 +36,28 @@ export type DoraState = "idle" | "listening" | "processing" | "speaking" | "erro
  * follows the user's chosen voice, auto-matched to the primary language
  * when the runtime exposes one.
  */
+/** Resolve the adaptive Dora opening greeting for the given settings. */
+function resolveDoraGreeting(settings: Settings): string {
+  const profile = getCapabilityProfile(settings);
+  const intro = getDoraIntro(profile, profile.online === "available");
+  const localized = doraStrings(settings.primaryLanguage);
+  if (intro.variant === "offline") return localized.offline;
+  if (intro.variant === "no-voice") return localized.greetingNoVoice;
+  if (intro.variant === "voice") return localized.greetingVoice;
+  return localized.greetingText;
+}
+
 export function useDora() {
   const router = useRouter();
   const [settings, update] = useSettings();
   const strings: DoraStrings = doraStrings(settings.primaryLanguage);
   const [messages, setMessages] = useState<DoraMessage[]>(() => {
-    // Adaptive intro (V2): the first Dora message reflects the resolved
-    // capability profile + strategy for THIS device, in the user's language.
-    const profile = getCapabilityProfile();
-    const intro = getDoraIntro(profile, profile.online === "available");
+    // Stable initial SSR greeting matches client initial hydration
     const localized = doraStrings(readStoredPrimaryLanguage());
-    const greeting =
-      intro.variant === "offline"
-        ? localized.offline
-        : intro.variant === "no-voice"
-          ? localized.greetingNoVoice
-          : intro.variant === "voice"
-            ? localized.greetingVoice
-            : localized.greetingText;
     return [
       {
         role: "dora" as const,
-        text: greeting,
+        text: localized.greetingText,
         actions: [
           doraActions.navigateTo(),
           doraActions.openAssist(),
@@ -66,6 +66,17 @@ export function useDora() {
       },
     ];
   });
+
+  // Client-side adaptive greeting refinement if offline or no-voice
+  useEffect(() => {
+    const greeting = resolveDoraGreeting(settings);
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].role === "dora" && prev[0].text !== greeting) {
+        return [{ ...prev[0], text: greeting }];
+      }
+      return prev;
+    });
+  }, [settings]);
   const [state, setState] = useState<DoraState>("idle");
   const lastSpokenRef = useRef<string>(
     doraStrings(readStoredPrimaryLanguage()).greetingText
@@ -88,7 +99,7 @@ export function useDora() {
     greetedRef.current = true;
     const profile = getCapabilityProfile(settings);
     if (!getInteractionStrategy(profile).speechUsable) return;
-    speak(messages[0]?.text ?? "");
+    speak(resolveDoraGreeting(settings));
     // Deliberately narrow dep: fires once when voice mode is present
     // (either hydrated from the store or enabled by the user later).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,7 +133,7 @@ export function useDora() {
       window.speechSynthesis.speak(utterance);
       setState("speaking");
     },
-    [settings.doraVoiceMode, settings.speechRate, settings.voiceURI, settings.primaryLanguage]
+    [settings]
   );
 
   const pushDora = useCallback((text: string, actions?: DoraAction[]) => {

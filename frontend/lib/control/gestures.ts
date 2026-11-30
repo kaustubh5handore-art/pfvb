@@ -221,6 +221,22 @@ export class GestureEngine {
     this.tuning = { ...DEFAULT_GESTURE_TUNING, ...tuning };
   }
 
+  /**
+   * Discard all IN-PROGRESS gesture state at a pause boundary: no hold,
+   * pinch engagement, or wrist trajectory predating the pause may complete
+   * after it. The cooldown (lastEmitAt) and the discharge gate deliberately
+   * SURVIVE — pausing never re-arms a suppressed gesture.
+   */
+  resetInProgressState(): void {
+    this.poseRing = [];
+    this.stablePose = null;
+    this.stableSince = 0;
+    this.pinchEngaged = false;
+    this.pinchEngagedAt = 0;
+    this.pinchFiredForEngagement = false;
+    this.trajectory = [];
+  }
+
   /** True when an emission is allowed by the cooldown gate. */
   private cooldownOk(t: number): boolean {
     return t - this.lastEmitAt >= this.tuning.cooldownMs;

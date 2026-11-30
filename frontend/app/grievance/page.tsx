@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
@@ -92,7 +93,15 @@ export default function GrievancePage() {
           disabled={!supported}
           onClick={listening ? stop : start}
         >
-          {listening ? "● Listening… tap to stop" : "🎙 Tap to speak your complaint"}
+          {listening ? (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="stop" size={18} style={{ marginRight: 8 }} /> Listening… tap to stop
+            </span>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="mic" size={18} style={{ marginRight: 8 }} /> Tap to speak your complaint
+            </span>
+          )}
         </button>
         {error && <p className="vb-hint">{error}</p>}
         {transcript && <div className="vb-transcript">“{transcript}”</div>}

@@ -1,16 +1,39 @@
-# PathFinder local orchestration — backend + Redis.
-# Frontend deploys to Vercel; backend deploys to Railway (which can use this Dockerfile).
+# PFVB — PathFinder + VoiceBridge Orchestration
+# Complete offline/local stack: Frontend (Next.js), Backend (FastAPI), Cache (Redis)
 
 services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-http://backend:8000}
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_BACKEND_URL=${NEXT_PUBLIC_BACKEND_URL:-http://backend:8000}
+      - NODE_ENV=production
+    depends_on:
+      - backend
+    restart: unless-stopped
+
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - REDIS_URL=redis://redis:6379
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-demo_key}
+      - SUPABASE_URL=${SUPABASE_URL:-https://demo.supabase.co}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-demo_anon_key}
+      - SESSION_SECRET=${SESSION_SECRET:-pfvb-default-development-session-secret-32-chars}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
     depends_on:
       - redis
     restart: unless-stopped

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import { vibrate } from "@/lib/haptics";
 
@@ -87,7 +88,7 @@ export default function LostPage() {
             rel="noreferrer"
             onClick={() => vibrate("confirm")}
           >
-            🤖 Android — Find My Device ↗
+            <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> Android — Find My Device ↗
           </a>
           <a
             className="btn-secondary"
@@ -96,20 +97,20 @@ export default function LostPage() {
             rel="noreferrer"
             onClick={() => vibrate("confirm")}
           >
-            🍎 iPhone — Find My ↗
+            <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> iPhone — Find My ↗
           </a>
         </div>
         <p className="vb-hint">
-          Tip for blind users: Find My Device speaks the phone's location and
-          can make it ring loudly — ask Google Assistant "find my phone" on
+          Tip for blind users: Find My Device speaks the phone&apos;s location and
+          can make it ring loudly — ask Google Assistant &quot;find my phone&quot; on
           any signed-in device too.
         </p>
 
         <h3 className="guide-service-title">If someone finds my phone</h3>
         <p className="vb-hint">
           Save your name and a contact number. PFVB will then show a banner on
-          every page of this phone — <em>"This phone belongs to … — tap to
-          call"</em> — so an honest finder can return it. Saved in this
+          every page of this phone — <em>&quot;This phone belongs to … — tap to
+          call&quot;</em> — so an honest finder can return it. Saved in this
           browser only.
         </p>
 
@@ -123,7 +124,7 @@ export default function LostPage() {
             placeholder="e.g. Kaustubh"
             maxLength={40}
           />
-          <label htmlFor="lost-phone">Contact number (yours or family's)</label>
+          <label htmlFor="lost-phone">Contact number (yours or family&apos;s)</label>
           <input
             id="lost-phone"
             className="sos-input"
@@ -135,7 +136,7 @@ export default function LostPage() {
           />
           <div className="guide-step-actions">
             <button type="button" className="btn-primary" onClick={save}>
-              {owner ? "✏️ Update owner info" : "💾 Save owner info"}
+              {owner ? "Update owner info" : "Save owner info"}
             </button>
             {owner && (
               <button type="button" className="btn-secondary" onClick={clear}>
@@ -145,13 +146,13 @@ export default function LostPage() {
           </div>
           {saved && (
             <p className="vb-hint" role="status">
-              ✅ Saved — the "if found" banner now shows on every PFVB page of
+              <BwIcon name="check" size={16} style={{ marginRight: 6 }} /> Saved — the &quot;if found&quot; banner now shows on every PFVB page of
               this device.
             </p>
           )}
           {owner && !saved && (
             <p className="vb-hint" role="status">
-              Banner active: "This phone belongs to {owner.name}".
+              Banner active: &quot;This phone belongs to {owner.name}&quot;.
             </p>
           )}
         </div>

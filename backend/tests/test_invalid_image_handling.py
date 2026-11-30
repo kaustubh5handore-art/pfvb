@@ -81,6 +81,30 @@ def test_document_invalid_image_returns_recovery_not_500(monkeypatch):
     assert "retake" in body["guidance"].lower()
 
 
+def test_document_rejects_non_image_content_type():
+    """Content-type validation: a non-image upload to /api/document must be
+    rejected with 400 before any Gemini call is made."""
+    res = client.post(
+        "/api/document",
+        files={"file": ("doc.txt", io.BytesIO(b"not an image"), "text/plain")},
+        data={"language": "en"},
+    )
+    assert res.status_code == 400
+    assert "JPEG" in res.text or "image" in res.text.lower()
+
+
+def test_document_rejects_oversized_image():
+    """Size validation: an upload exceeding the 8 MB cap must be rejected
+    with 413 before any Gemini call is made."""
+    big = b"\xff\xd8\xff\xe0" + b"\x00" * (9 * 1024 * 1024)
+    res = client.post(
+        "/api/document",
+        files={"file": ("big.jpg", io.BytesIO(big), "image/jpeg")},
+        data={"language": "en"},
+    )
+    assert res.status_code == 413
+
+
 def test_identify_normal_path_still_works(monkeypatch):
     """Normal successful path unchanged: model JSON → sanitized fields."""
     monkeypatch.setattr(

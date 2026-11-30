@@ -2,10 +2,12 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression } from "@/components/agent/AgentExpression";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
-import { readDocument, DocumentResponse } from "@/lib/voicebridgeApi";
+import { documentErrorMessage, readDocument, DocumentResponse } from "@/lib/voicebridgeApi";
 import { documentResultKind } from "@/lib/dora/confidence";
 
 // P1: low-confidence readings show an honest retake hint (localized ×4).
@@ -42,7 +44,7 @@ export default function DocumentPage() {
         const retake = documentResultKind(res.confidence ?? "medium") === "retake";
         speak(res.guidance, retake ? "warning" : "normal");
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: unknown) => setError(documentErrorMessage(err, navigator.onLine)))
       .finally(() => setLoading(false));
   };
 
@@ -64,7 +66,7 @@ export default function DocumentPage() {
         <LanguagePicker value={language} onChange={setLanguage} />
 
         <button type="button" className="vb-mic-button" onClick={() => fileInputRef.current?.click()}>
-          📷 Take or choose a photo
+          <BwIcon name="camera" size={20} style={{ marginRight: 8 }} /> Take or choose a photo
         </button>
         <input
           ref={fileInputRef}
@@ -84,10 +86,20 @@ export default function DocumentPage() {
             className={`vb-answer-box ${guidance.risk_flag !== "low" ? "vb-warn" : ""}`}
             aria-live="polite"
           >
-            {guidance.guidance}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+              <AgentExpression
+                state={documentResultKind(guidance.confidence ?? "medium") === "retake" ? "warning" : "explaining"}
+                size={32}
+                animated={false}
+                style={{ marginTop: 2 }}
+              />
+              <div style={{ flex: 1 }}>
+                {guidance.guidance}
             {documentResultKind(guidance.confidence ?? "medium") === "retake" && (
               <p className="vb-hint">{RETAKE_HINT[language]}</p>
             )}
+              </div>
+            </div>
           </div>
         )}
       </div>

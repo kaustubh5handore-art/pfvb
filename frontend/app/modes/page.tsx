@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 import {
   loadPrefs,
@@ -22,12 +23,12 @@ import {
  * channel live.
  */
 
-const MODE_INFO: Record<AlertMode, { label: string; emoji: string; desc: string }> = {
-  auto: { label: "Auto (default)", emoji: "⚡", desc: "Voice + vibration + flash — sensible for everyone." },
-  blind: { label: "Blind / low vision", emoji: "👁", desc: "Everything is spoken; vibration confirms. No reliance on sight." },
-  deaf: { label: "Deaf / hard of hearing", emoji: "👂", desc: "Big screen flash + vibration + audible ring (useful if you wear hearing aids)." },
-  deafblind: { label: "DeafBlind", emoji: "📳", desc: "Vibration and screen flash only — the vibration language carries meaning." },
-  motor: { label: "Motor disability", emoji: "🖐", desc: "Spoken + visual cues; no dependence on quick or precise tapping." },
+const MODE_INFO: Record<AlertMode, { label: string; iconName: BwIconName; emoji?: string; desc: string }> = {
+  auto: { label: "Auto (default)", iconName: "lightning", desc: "Voice + vibration + flash — sensible for everyone." },
+  blind: { label: "Blind / low vision", iconName: "eye", desc: "Everything is spoken; vibration confirms. No reliance on sight." },
+  deaf: { label: "Deaf / hard of hearing", iconName: "ear", desc: "Big screen flash + vibration + audible ring (useful if you wear hearing aids)." },
+  deafblind: { label: "DeafBlind", iconName: "vibrate", desc: "Vibration and screen flash only — the vibration language carries meaning." },
+  motor: { label: "Motor disability", iconName: "hand", desc: "Spoken + visual cues; no dependence on quick or precise tapping." },
 };
 
 export default function ModesPage() {
@@ -76,7 +77,7 @@ export default function ModesPage() {
               onClick={() => setMode(mode)}
               aria-pressed={prefs.mode === mode}
             >
-              <span className="transport-emoji" aria-hidden="true">{MODE_INFO[mode].emoji}</span>
+              <span className="transport-emoji" aria-hidden="true"><BwIcon name={MODE_INFO[mode].iconName} size={28} /></span>
               <span>{MODE_INFO[mode].label}</span>
               <span className="vb-hint" style={{ fontSize: "0.78rem" }}>
                 {MODE_INFO[mode].desc}
@@ -89,15 +90,15 @@ export default function ModesPage() {
         <div className="guide-steps">
           {(
             [
-              ["voice", "🔊 Voice", "Alerts are spoken aloud"],
-              ["ring", "🔔 Ring tone", "A beeping tone plays"],
-              ["vibrate", "📳 Vibration", "Distinct patterns per alert type"],
-              ["flash", "⚡ Screen flash", "Full-screen colour flash (green/amber/red)"],
+              ["voice", "Voice", "Alerts are spoken aloud", "volume" as BwIconName],
+              ["ring", "Ring tone", "A beeping tone plays", "bell" as BwIconName],
+              ["vibrate", "Vibration", "Distinct patterns per alert type", "vibrate" as BwIconName],
+              ["flash", "Screen flash", "Full-screen colour flash (green/amber/red)", "lightning" as BwIconName],
             ] as const
-          ).map(([key, label, desc]) => (
+          ).map(([key, label, desc, iconName]) => (
             <div key={key} className="setting-row" style={{ paddingLeft: "1rem", paddingRight: "1rem" }}>
               <div>
-                <strong>{label}</strong>
+                <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><BwIcon name={iconName} size={16} />{label}</strong>
                 <p className="setting-hint">{desc}</p>
               </div>
               <button

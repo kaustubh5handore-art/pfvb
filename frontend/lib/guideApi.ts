@@ -1,5 +1,5 @@
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+import { getBackendUrl } from "./backendUrl";
+export { getBackendUrl };
 
 export interface GuideServiceSummary {
   id: string;
@@ -49,7 +49,7 @@ async function handle<T>(response: Response): Promise<T> {
 
 /** Service picker list — static playbooks, no AI call, works offline of Gemini. */
 export async function listGuideServices(): Promise<GuideServiceSummary[]> {
-  const response = await fetch(`${BACKEND_URL}/api/guide/services`, {
+  const response = await fetch(`${getBackendUrl()}/api/guide/services`, {
     signal: AbortSignal.timeout(10000),
   });
   return handle<GuideServiceSummary[]>(response);
@@ -60,7 +60,7 @@ export async function getGuideService(
   serviceId: string
 ): Promise<GuideServiceDetail> {
   const response = await fetch(
-    `${BACKEND_URL}/api/guide/services/${encodeURIComponent(serviceId)}`,
+    `${getBackendUrl()}/api/guide/services/${encodeURIComponent(serviceId)}`,
     { signal: AbortSignal.timeout(10000) }
   );
   return handle<GuideServiceDetail>(response);
@@ -74,9 +74,20 @@ export async function analyzePortalScreen(
   imageBase64: string,
   serviceId: string,
   language: string,
-  currentStep: number
+  currentStep: number,
+  signal?: AbortSignal
 ): Promise<ScreenAnalysis> {
-  const response = await fetch(`${BACKEND_URL}/api/guide/screen`, {
+  let requestSignal: AbortSignal;
+  if (signal) {
+    if (typeof AbortSignal.any === "function") {
+      requestSignal = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
+    } else {
+      requestSignal = signal;
+    }
+  } else {
+    requestSignal = AbortSignal.timeout(45000);
+  }
+  const response = await fetch(`${getBackendUrl()}/api/guide/screen`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -85,7 +96,7 @@ export async function analyzePortalScreen(
       language,
       current_step: currentStep,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: requestSignal,
   });
   return handle<ScreenAnalysis>(response);
 }

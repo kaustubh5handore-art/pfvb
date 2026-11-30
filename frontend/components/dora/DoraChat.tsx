@@ -7,6 +7,8 @@ import { doraActions, DoraAction } from "@/lib/dora/actions";
 import { recognitionLocale } from "@/lib/dora/i18n";
 import { useSettings } from "@/lib/settings";
 import { setControlActionExecutor } from "@/lib/control/dispatch";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression, type AgentExpressionState } from "@/components/agent/AgentExpression";
 
 /**
  * DoraChat — the Dora conversation surface (voice + typed in one panel).
@@ -178,9 +180,22 @@ export default function DoraChat() {
               ? "Connection problem"
               : "Ready";
 
+  const agentExpressionState: AgentExpressionState = offline
+    ? "offline"
+    : micError || state === "error"
+      ? "error"
+      : listening
+        ? "listening"
+        : state === "processing"
+          ? "thinking"
+          : state === "speaking"
+            ? "speaking"
+            : "idle";
+
   return (
     <section className="dora-panel" aria-label="Dora assistant">
       <div className="dora-head">
+        <AgentExpression state={agentExpressionState} size={32} animated />
         <span className="dora-name" aria-hidden="true">
           HELLO DORA
         </span>
@@ -195,7 +210,19 @@ export default function DoraChat() {
       <div className="dora-body" ref={logRef} aria-live="polite" aria-label="Conversation">
         {messages.map((message, index) => (
           <div key={index} className={`dora-msg ${message.role === "user" ? "dora-msg-user" : "dora-msg-dora"}`}>
-            {message.text}
+            {message.role === "dora" ? (
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                <AgentExpression
+                  state={message.actions && message.actions.length > 0 ? "helping" : "explaining"}
+                  size={24}
+                  animated={false}
+                  style={{ marginTop: 2 }}
+                />
+                <div style={{ flex: 1 }}>{message.text}</div>
+              </div>
+            ) : (
+              message.text
+            )}
             {message.actions && message.actions.length > 0 && (
               <div className="dora-msg-actions">
                 {message.actions.map((action: DoraAction, actionIndex: number) => (
@@ -253,7 +280,7 @@ export default function DoraChat() {
             aria-label={listening ? "Stop listening" : "Speak to Dora"}
             aria-pressed={listening}
           >
-            {listening ? "■" : "🎙"}
+            {listening ? <BwIcon name="stop" size={16} /> : <BwIcon name="mic" size={16} />}
           </button>
         )}
         {micError && (
@@ -268,7 +295,7 @@ export default function DoraChat() {
             style={{ width: "100%", fontSize: "0.75em", opacity: 0.7 }}
           >
             Diagnostic (debug) · recognizer: {recognitionLocale(settings.primaryLanguage)} ·
-            raw transcript: "{lastHeard || "—"}"
+            raw transcript: &quot;{lastHeard || "—"}&quot;
           </div>
         )}
         <input
