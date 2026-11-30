@@ -81,6 +81,8 @@ describe("domTargets — whitelisted DOM-native activation (Phase 16)", () => {
       "gaze-resume",
       "gaze-stop",
       "gaze-recalibrate",
+      "gaze-voice",
+      "gaze-repeat-instruction",
     ]);
     expect(getDomControlTarget("gaze-start")?.label).toBe("Start gaze control");
     expect(getDomControlTarget("sos")).toBeNull(); // destructive targets never whitelisted

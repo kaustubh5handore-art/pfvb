@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import LanguagePicker from "@/components/LanguagePicker";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
@@ -639,7 +640,7 @@ export default function JourneyPage() {
                   onClick={() => (listening ? stop() : start())}
                   aria-label="Speak the destination"
                 >
-                  {listening ? "●" : "🎙"}
+                  {listening ? "●" : <BwIcon name="mic" size={16} />}
                 </button>
               </div>
             </div>
@@ -676,7 +677,7 @@ export default function JourneyPage() {
                 onClick={() => setMode("walking")}
                 aria-pressed={mode === "walking"}
               >
-                🚶 Walking
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><BwIcon name="walk" size={16} /> Walking</span>
               </button>
               <button
                 type="button"
@@ -684,7 +685,7 @@ export default function JourneyPage() {
                 onClick={() => setMode("driving")}
                 aria-pressed={mode === "driving"}
               >
-                🚗 Vehicle
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><BwIcon name="car" size={16} /> Vehicle</span>
               </button>
             </div>
 
@@ -732,19 +733,19 @@ export default function JourneyPage() {
               )}
               {micState === "denied" && (
                 <p className="vb-hint" role="status">
-                  🎤 {t.taskMicDenied}
+                  <BwIcon name="mic" size={14} style={{ marginRight: 4 }} /> {t.taskMicDenied}
                 </p>
               )}
               {micState !== "denied" && (
                 <p className="vb-hint">
                   {voiceLoopListening
-                    ? '🎤 Listening — say "Pathfinder" + a command (how far / where am I / stop navigation)'
-                    : '🎤 Voice standby — say "Pathfinder" + a command.'}
+                    ? 'Listening — say "Pathfinder" + a command (how far / where am I / stop navigation)'
+                    : 'Voice standby — say "Pathfinder" + a command.'}
                 </p>
               )}
               {voiceLoopHeard && (
                 <p className="vb-hint">
-                  🎤 Heard: &quot;{voiceLoopHeard}&quot;
+                  <BwIcon name="mic" size={14} style={{ marginRight: 4 }} /> Heard: &quot;{voiceLoopHeard}&quot;
                 </p>
               )}
             </div>
@@ -785,7 +786,7 @@ export default function JourneyPage() {
                   } ${i < activeStep ? "guide-step-done" : ""}`}
                 >
                   <span className="guide-step-number" aria-hidden="true">
-                    {step.maneuver === "arrive" ? "📍" : i < activeStep ? "✓" : i + 1}
+                    {step.maneuver === "arrive" ? <BwIcon name="pin" size={14} /> : i < activeStep ? <BwIcon name="check" size={14} /> : i + 1}
                   </span>
                   <div>
                     <p style={{ margin: 0, fontWeight: i === activeStep ? 700 : 400 }}>

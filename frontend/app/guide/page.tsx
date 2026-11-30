@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -440,7 +441,7 @@ export default function GuidePage() {
                 onClick={speakAllSteps}
                 aria-label="Read all steps"
               >
-                🔊 Read all steps
+                <BwIcon name="volume" size={16} style={{ marginRight: 6 }} /> Read all steps
               </button>
               <button
                 type="button"
@@ -448,7 +449,7 @@ export default function GuidePage() {
                 onClick={readCurrentStep}
                 aria-label="Read current step"
               >
-                🔊 Read current step
+                <BwIcon name="volume" size={16} style={{ marginRight: 6 }} /> Read current step
               </button>
               <button
                 type="button"
@@ -456,7 +457,7 @@ export default function GuidePage() {
                 onClick={repeatInstruction}
                 aria-label="Repeat instruction"
               >
-                🔁 Repeat instruction
+                <BwIcon name="repeat" size={16} style={{ marginRight: 6 }} /> Repeat instruction
               </button>
               <button
                 type="button"
@@ -464,7 +465,7 @@ export default function GuidePage() {
                 onClick={stopSpeaking}
                 aria-label="Stop speech"
               >
-                ⏹ Stop speech
+                <BwIcon name="stop" size={16} style={{ marginRight: 6 }} /> Stop speech
               </button>
             </div>
 
@@ -481,14 +482,14 @@ export default function GuidePage() {
                     aria-current={isCurrent ? "step" : undefined}
                   >
                     <span className="guide-step-number" aria-hidden="true">
-                      {isDone ? "✓" : step.n}
+                      {isDone ? <BwIcon name="check" size={14} /> : step.n}
                     </span>
                     <div>
                       <h3>{language === "hindi" && step.title_hi ? step.title_hi : step.title}</h3>
                       <p>{language === "hindi" && step.detail_hi ? step.detail_hi : step.detail}</p>
                       {step.sensitive && (
                         <span className="guide-sensitive-badge">
-                          🔒 Sensitive — you type/upload this yourself
+                          <BwIcon name="lock" size={14} style={{ marginRight: 4 }} /> Sensitive — you type/upload this yourself
                         </span>
                       )}
                     </div>
@@ -514,7 +515,7 @@ export default function GuidePage() {
                     disabled={!isOnline}
                     aria-disabled={!isOnline}
                   >
-                    📷 Take a photo of the screen
+                    <BwIcon name="camera" size={16} style={{ marginRight: 6 }} /> Take a photo of the screen
                   </button>
                   <button
                     type="button"
@@ -523,7 +524,7 @@ export default function GuidePage() {
                     disabled={!isOnline}
                     aria-disabled={!isOnline}
                   >
-                    🖼 Upload a screenshot
+                    <BwIcon name="image" size={16} style={{ marginRight: 6 }} /> Upload a screenshot
                   </button>
                   <input
                     ref={fileInputRef}
@@ -589,7 +590,7 @@ export default function GuidePage() {
 
                   {analysis.sensitive_warning && (
                     <div className="guide-sensitive-warning" role="alert">
-                      🔒 {analysis.sensitive_warning}
+                      <BwIcon name="lock" size={14} style={{ marginRight: 6 }} /> {analysis.sensitive_warning}
                     </div>
                   )}
 
@@ -621,7 +622,7 @@ export default function GuidePage() {
 
                   <div className="guide-step-actions">
                     <button type="button" className="btn-primary" onClick={markStepDone}>
-                      ✓ Done with step {currentStep} — next step
+                      <BwIcon name="check" size={14} style={{ marginRight: 6 }} /> Done with step {currentStep} — next step
                     </button>
                     {analysis.matched_step > 0 && analysis.matched_step !== currentStep && (
                       <button

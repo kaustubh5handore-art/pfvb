@@ -40,6 +40,12 @@ export interface FaceBox {
   confidence?: number;
   /** Frontal orientation indicator, if available. */
   isFrontal?: boolean;
+  /** Bilateral Eye Aspect Ratio (EAR) for blink detection, if available. */
+  eyeOpenness?: number;
+  /** Left Eye Aspect Ratio, if available. */
+  earLeft?: number;
+  /** Right Eye Aspect Ratio, if available. */
+  earRight?: number;
 }
 
 /**
@@ -48,6 +54,7 @@ export interface FaceBox {
  */
 export type FaceCondition =
   | "no-face"
+  | "face-detected"
   | "face-too-far"
   | "face-too-close"
   | "face-left"
@@ -57,7 +64,8 @@ export type FaceCondition =
   | "face-not-frontal"
   | "face-centered"
   | "face-unstable"
-  | "face-ready";
+  | "face-ready"
+  | "tracking-lost";
 
 export interface FacePositioningOptions {
   /** Horizontal half-tolerance around frame center to enter centered state (default 0.10). */

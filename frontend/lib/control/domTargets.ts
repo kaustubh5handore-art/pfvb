@@ -50,6 +50,8 @@ export const DOM_CONTROL_TARGETS: DomControlTarget[] = [
   { id: "gaze-resume", label: "Resume gaze control" },
   { id: "gaze-stop", label: "Stop gaze control" },
   { id: "gaze-recalibrate", label: "Recalibrate gaze" },
+  { id: "gaze-voice", label: "Toggle voice guidance" },
+  { id: "gaze-repeat-instruction", label: "Repeat instruction" },
 ];
 
 export type DomActivationResult =

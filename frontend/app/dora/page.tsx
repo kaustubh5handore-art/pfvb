@@ -1,17 +1,40 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 
 import DoraChat from "@/components/dora/DoraChat";
 import { guideFor } from "@/lib/dora/context";
+import {
+  AgentExpression,
+  STATE_LABELS,
+  STATE_DESCRIPTIONS,
+  type AgentExpressionState,
+} from "@/components/agent/AgentExpression";
 
 /**
  * /dora — the dedicated Dora surface: chat + voice in one panel, plus
  * the Screen Guide card for orientation. The typed action registry
  * (lib/dora/actions.ts) is the only execution path.
  */
+const ALL_EXPRESSIONS: AgentExpressionState[] = [
+  "idle",
+  "listening",
+  "thinking",
+  "processing",
+  "speaking",
+  "explaining",
+  "helping",
+  "success",
+  "warning",
+  "error",
+  "offline",
+  "privacy",
+];
+
 export default function DoraPage() {
   const guide = guideFor("/");
+  const [previewState, setPreviewState] = useState<AgentExpressionState>("idle");
 
   return (
     <main>
@@ -23,6 +46,43 @@ export default function DoraPage() {
       </header>
 
       <DoraChat />
+
+      <section className="vb-panel" aria-labelledby="dora-expressions-title">
+        <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: "0.75rem" }}>
+          <AgentExpression state={previewState} size={56} variant="avatar" animated />
+          <div>
+            <h2 id="dora-expressions-title" className="section-title" style={{ fontSize: "1.25rem", margin: 0 }}>
+              Dora&apos;s Visual Expressions
+            </h2>
+            <p className="vb-hint" style={{ margin: "0.25rem 0 0" }}>
+              Visual demonstration: context-aware expressions and postures for accessibility companions.
+            </p>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: "0.75rem" }} role="group" aria-label="Expression states demonstration">
+          {ALL_EXPRESSIONS.map((st) => (
+            <button
+              key={st}
+              type="button"
+              className={`segment ${previewState === st ? "segment-on" : ""}`}
+              onClick={() => setPreviewState(st)}
+              aria-pressed={previewState === st}
+              style={{ textTransform: "capitalize" }}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginTop: "1rem", padding: "0.75rem 1rem", background: "var(--bg-secondary)", borderRadius: 12, border: "1px solid var(--border-soft)", display: "flex", alignItems: "center", gap: 12 }}>
+          <AgentExpression state={previewState} size={40} animated />
+          <div>
+            <strong>{STATE_LABELS[previewState]}</strong>
+            <p className="vb-hint" style={{ margin: 0 }}>{STATE_DESCRIPTIONS[previewState]}</p>
+          </div>
+        </div>
+      </section>
 
       <section className="vb-panel" aria-labelledby="dora-guide-title">
         <h2 id="dora-guide-title" className="section-title" style={{ fontSize: "1.25rem" }}>

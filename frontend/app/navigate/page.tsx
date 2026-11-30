@@ -18,6 +18,7 @@ import { analyzeFrame, getSessionId } from "@/lib/api";
 import { triggerAlertFeedback } from "@/lib/feedback";
 import { isRepeatedCue } from "@/lib/dora/confidence";
 import { useSettings } from "@/lib/settings";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 interface LatestAlert {
   description: string;
@@ -29,7 +30,8 @@ interface LatestAlert {
 }
 
 interface DemoScene {
-  emoji: string;
+  iconName?: BwIconName;
+  emoji?: string;
   title: string;
   cue: string;
   roman: string;
@@ -41,36 +43,36 @@ interface DemoScene {
 // `roman` is used for TTS when the platform has no native-language voice.
 const DEMO_SCENARIOS: Record<Language, DemoScene[]> = {
   hindi: [
-    { emoji: "🪜", title: "Stairs going down", cue: "RUKO! Aage seedi hai neeche.", roman: "RUKO! Aage seedi hai neeche.", level: "critical" },
-    { emoji: "🚗", title: "Vehicle approaching", cue: "RUKO! Gaadi aa rahi hai.", roman: "RUKO! Gaadi aa rahi hai.", level: "critical" },
-    { emoji: "🕳️", title: "Open manhole", cue: "RUKO! Khadda hai aage.", roman: "RUKO! Khadda hai aage.", level: "critical" },
-    { emoji: "🚶", title: "Person walking towards you", cue: "Savdhan! Aadmi aa raha hai.", roman: "Savdhan! Aadmi aa raha hai.", level: "warning" },
-    { emoji: "⚡", title: "Electric pole", cue: "Aage khambha hai, left se jao.", roman: "Aage khambha hai, left se jao.", level: "normal" },
-    { emoji: "🛣️", title: "Clear path", cue: "Raasta saaf hai.", roman: "Raasta saaf hai.", level: "clear" },
+    { iconName: "hazard", title: "Stairs going down", cue: "RUKO! Aage seedi hai neeche.", roman: "RUKO! Aage seedi hai neeche.", level: "critical" },
+    { iconName: "car", title: "Vehicle approaching", cue: "RUKO! Gaadi aa rahi hai.", roman: "RUKO! Gaadi aa rahi hai.", level: "critical" },
+    { iconName: "hazard", title: "Open manhole", cue: "RUKO! Khadda hai aage.", roman: "RUKO! Khadda hai aage.", level: "critical" },
+    { iconName: "walk", title: "Person walking towards you", cue: "Savdhan! Aadmi aa raha hai.", roman: "Savdhan! Aadmi aa raha hai.", level: "warning" },
+    { iconName: "lightning", title: "Electric pole", cue: "Aage khambha hai, left se jao.", roman: "Aage khambha hai, left se jao.", level: "normal" },
+    { iconName: "check", title: "Clear path", cue: "Raasta saaf hai.", roman: "Raasta saaf hai.", level: "clear" },
   ],
   marathi: [
-    { emoji: "🪜", title: "Stairs going down", cue: "थांबा! पुढे पायऱ्या खाली जातात.", roman: "Thamba! Pudhe payrya khali jatat.", level: "critical" },
-    { emoji: "🚗", title: "Vehicle approaching", cue: "थांबा! गाडी येते आहे.", roman: "Thamba! Gadi yete aahe.", level: "critical" },
-    { emoji: "🕳️", title: "Open manhole", cue: "थांबा! पुढे खड्डा आहे.", roman: "Thamba! Pudhe khadda aahe.", level: "critical" },
-    { emoji: "🚶", title: "Person walking towards you", cue: "सावध! माणूस येत आहे.", roman: "Saavdhan! Manoos yet aahe.", level: "warning" },
-    { emoji: "⚡", title: "Electric pole", cue: "पुढे खांब आहे, डावीकडून जा.", roman: "Pudhe khamb aahe, davikadun ja.", level: "normal" },
-    { emoji: "🛣️", title: "Clear path", cue: "रस्ता स्वच्छ आहे.", roman: "Rasta swachh aahe.", level: "clear" },
+    { iconName: "hazard", title: "Stairs going down", cue: "थांबा! पुढे पायऱ्या खाली जातात.", roman: "Thamba! Pudhe payrya khali jatat.", level: "critical" },
+    { iconName: "car", title: "Vehicle approaching", cue: "थांबा! गाडी येते आहे.", roman: "Thamba! Gadi yete aahe.", level: "critical" },
+    { iconName: "hazard", title: "Open manhole", cue: "थांबा! पुढे खड्डा आहे.", roman: "Thamba! Pudhe khadda aahe.", level: "critical" },
+    { iconName: "walk", title: "Person walking towards you", cue: "सावध! माणूस येत आहे.", roman: "Saavdhan! Manoos yet aahe.", level: "warning" },
+    { iconName: "lightning", title: "Electric pole", cue: "पुढे खांब आहे, डावीकडून जा.", roman: "Pudhe khamb aahe, davikadun ja.", level: "normal" },
+    { iconName: "check", title: "Clear path", cue: "रस्ता स्वच्छ आहे.", roman: "Rasta swachh aahe.", level: "clear" },
   ],
   tamil: [
-    { emoji: "🪜", title: "Stairs going down", cue: "நில்லுங்கள்! முன்னால் படிக்கட்டு கீழே.", roman: "Nillungal! Munnal padikkattu keezhe.", level: "critical" },
-    { emoji: "🚗", title: "Vehicle approaching", cue: "நில்லுங்கள்! வாகனம் வருகிறது.", roman: "Nillungal! Vaaganam varugiradhu.", level: "critical" },
-    { emoji: "🕳️", title: "Open manhole", cue: "நில்லுங்கள்! முன்னால் குழி உள்ளது.", roman: "Nillungal! Munnal kuzhi ulladhu.", level: "critical" },
-    { emoji: "🚶", title: "Person walking towards you", cue: "எச்சரிக்கை! ஒருவர் வருகிறார்.", roman: "Echarikkai! Oruvar varugirar.", level: "warning" },
-    { emoji: "⚡", title: "Electric pole", cue: "முன்னால் கம்பம், இடதுபுறம் செல்லுங்கள்.", roman: "Munnal kampam, idathupuram sellungal.", level: "normal" },
-    { emoji: "🛣️", title: "Clear path", cue: "வழி தெளிவாக உள்ளது.", roman: "Vazhi thelivaga ulladhu.", level: "clear" },
+    { iconName: "hazard", title: "Stairs going down", cue: "நில்லுங்கள்! முன்னால் படிக்கட்டு கீழே.", roman: "Nillungal! Munnal padikkattu keezhe.", level: "critical" },
+    { iconName: "car", title: "Vehicle approaching", cue: "நில்லுங்கள்! வாகனம் வருகிறது.", roman: "Nillungal! Vaaganam varugiradhu.", level: "critical" },
+    { iconName: "hazard", title: "Open manhole", cue: "நில்லுங்கள்! முன்னால் குழி உள்ளது.", roman: "Nillungal! Munnal kuzhi ulladhu.", level: "critical" },
+    { iconName: "walk", title: "Person walking towards you", cue: "எச்சரிக்கை! ஒருவர் வருகிறார்.", roman: "Echarikkai! Oruvar varugirar.", level: "warning" },
+    { iconName: "lightning", title: "Electric pole", cue: "முன்னால் கம்பம், இடதுபுறம் செல்லுங்கள்.", roman: "Munnal kampam, idathupuram sellungal.", level: "normal" },
+    { iconName: "check", title: "Clear path", cue: "வழி தெளிவாக உள்ளது.", roman: "Vazhi thelivaga ulladhu.", level: "clear" },
   ],
   english: [
-    { emoji: "🪜", title: "Stairs going down", cue: "STOP! Stairs going down ahead.", roman: "STOP! Stairs going down ahead.", level: "critical" },
-    { emoji: "🚗", title: "Vehicle approaching", cue: "STOP! Vehicle approaching.", roman: "STOP! Vehicle approaching.", level: "critical" },
-    { emoji: "🕳️", title: "Open manhole", cue: "STOP! Open pit ahead.", roman: "STOP! Open pit ahead.", level: "critical" },
-    { emoji: "🚶", title: "Person walking towards you", cue: "Careful! Person approaching.", roman: "Careful! Person approaching.", level: "warning" },
-    { emoji: "⚡", title: "Electric pole", cue: "Pole ahead, go left.", roman: "Pole ahead, go left.", level: "normal" },
-    { emoji: "🛣️", title: "Clear path", cue: "Path is clear.", roman: "Path is clear.", level: "clear" },
+    { iconName: "hazard", title: "Stairs going down", cue: "STOP! Stairs going down ahead.", roman: "STOP! Stairs going down ahead.", level: "critical" },
+    { iconName: "car", title: "Vehicle approaching", cue: "STOP! Vehicle approaching.", roman: "STOP! Vehicle approaching.", level: "critical" },
+    { iconName: "hazard", title: "Open manhole", cue: "STOP! Open pit ahead.", roman: "STOP! Open pit ahead.", level: "critical" },
+    { iconName: "walk", title: "Person walking towards you", cue: "Careful! Person approaching.", roman: "Careful! Person approaching.", level: "warning" },
+    { iconName: "lightning", title: "Electric pole", cue: "Pole ahead, go left.", roman: "Pole ahead, go left.", level: "normal" },
+    { iconName: "check", title: "Clear path", cue: "Path is clear.", roman: "Path is clear.", level: "clear" },
   ],
 };
 
@@ -450,7 +452,7 @@ export default function NavigatePage() {
         >
           <div className="demo-badge">DEMO</div>
           <span className="demo-emoji" aria-hidden="true">
-            {currentScene?.emoji}
+            {currentScene?.iconName ? <BwIcon name={currentScene.iconName} size={48} /> : currentScene?.emoji}
           </span>
           <p className="demo-title">{currentScene?.title}</p>
           <button
@@ -512,7 +514,7 @@ export default function NavigatePage() {
           disabled={!lastCueRef.current}
           aria-label="Repeat the last spoken instruction"
         >
-          🔊 Repeat
+          <BwIcon name="volume" size={16} style={{ marginRight: 6 }} /> Repeat
         </button>
       </div>
 
@@ -523,13 +525,13 @@ export default function NavigatePage() {
           onClick={demoMode ? exitDemoMode : enterDemoMode}
           aria-pressed={demoMode}
         >
-          {demoMode ? "✕ Exit demo" : "🎬 Try demo mode"}
+          {demoMode ? "✕ Exit demo" : <span style={{ display: "inline-flex", alignItems: "center" }}><BwIcon name="sparkles" size={16} style={{ marginRight: 6 }} /> Try demo mode</span>}
         </button>
       </div>
 
       {tipVisible && (
         <div className="tip-card" role="note">
-          <p>🎧 Tip: use headphones outdoors — PathFinder speaks every 2 seconds.</p>
+          <p><BwIcon name="ear" size={16} style={{ marginRight: 6 }} /> Tip: use headphones outdoors — PathFinder speaks every 2 seconds.</p>
           <button
             type="button"
             className="tip-close"
@@ -558,8 +560,8 @@ export default function NavigatePage() {
         {capturing && (
           <span aria-live="polite">
             {voiceCommandsListening
-              ? `🎤 Listening for "PFVB"...${lastCommand ? ` · Heard: ${lastCommand}` : ""}`
-              : "🎤 Voice standby"}
+              ? `Listening for "PFVB"...${lastCommand ? ` · Heard: ${lastCommand}` : ""}`
+              : "Voice standby"}
           </span>
         )}
         <span className="hud-meta" aria-hidden="true">

@@ -459,6 +459,79 @@ describe("Phase 16.1 — pipeline stage diagnostics surface in the panel", () =>
     // counts only — never coordinates, landmarks, or video content
     expect(line?.textContent).not.toMatch(/\d+\.\d+/);
   });
+
+  it("renders export diagnostics JSON button and copies structured diagnostics payload", async () => {
+    installFakeMediaDevices();
+    setStoredSettings({ gazeControl: true });
+    renderPanel();
+    await act(async () => {
+      findButton("Start")!.click();
+    });
+    await flush();
+    const controller = peekrControllerInstances[peekrControllerInstances.length - 1];
+
+    let writtenText = "";
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn(async (text: string) => {
+          writtenText = text;
+        }),
+      },
+    });
+
+    await act(async () => {
+      controller.opts.onStatus({
+        state: "calibrating",
+        calibration: { step: 2, fitGridTotal: 9, corner: "top-center", progress: 0.22 },
+        diagnostics: {
+          framesReceived: 50,
+          samplesAccepted: 30,
+          droppedStaleFrame: 2,
+          droppedInvalidCoord: 1,
+          droppedSettle: 4,
+        },
+        pipeline: {
+          cameraActive: true,
+          cameraFramesReceived: 60,
+          faceMeshFrames: 58,
+          faceDetectedFrames: 55,
+          faceCondition: "face-ready",
+          faceStabilityMs: 1200,
+          confidence: 100,
+          inferenceRequests: 50,
+          inferenceSuccesses: 49,
+          inferenceErrors: 1,
+          validGazeOutputs: 48,
+          invalidGazeOutputs: 1,
+          gazeCallbacksEmitted: 48,
+          cursorUpdatesCount: 15,
+          blinkEventsCount: 3,
+          blinkClicksCount: 1,
+          rejectedNaturalBlinksCount: 2,
+        },
+      });
+    });
+
+    const exportBtn = container!.querySelector('[data-testid="gaze-export-diagnostics-btn"]') as HTMLButtonElement;
+    expect(exportBtn).not.toBeNull();
+    expect(exportBtn.textContent).toContain("Copy Diagnostic JSON");
+
+    await act(async () => {
+      exportBtn.click();
+    });
+
+    expect(navigator.clipboard.writeText).toHaveBeenCalled();
+    const parsed = JSON.parse(writtenText);
+    expect(parsed.state).toBe("calibrating");
+    expect(parsed.camera.framesReceived).toBe(60);
+    expect(parsed.inference.requests).toBe(50);
+    expect(parsed.inference.successes).toBe(49);
+    expect(parsed.inference.errors).toBe(1);
+    expect(parsed.gaze.validOutputs).toBe(48);
+    expect(parsed.cursor.updatesCount).toBe(15);
+    expect(parsed.blinkSelection.intentionalClicksCount).toBe(1);
+    expect(parsed.blinkSelection.rejectedNaturalBlinksCount).toBe(2);
+  });
 });
 
 describe("Phase 16.2 — honest calibration failure state + local gaze cursor", () => {
@@ -505,11 +578,20 @@ describe("Phase 16.2 — honest calibration failure state + local gaze cursor", 
         gazePoint: { x: 0.25, y: 0.75, outOfViewport: false },
       });
     });
-    // checkbox off (default) → no cursor, no position line (uncluttered)
+    // cursor is active automatically upon entering running (no opt-in restriction)
+    expect(container!.querySelector('[data-testid="gaze-cursor"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="gaze-position"]')?.textContent).toContain(
+      "inside this window"
+    );
+
+    // opt out
+    await act(async () => {
+      (container!.querySelector('[data-testid="gaze-cursor-toggle"]') as HTMLInputElement).click();
+    });
     expect(container!.querySelector('[data-testid="gaze-cursor"]')).toBeNull();
     expect(container!.querySelector('[data-testid="gaze-position"]')).toBeNull();
 
-    // opt in
+    // opt back in
     await act(async () => {
       (container!.querySelector('[data-testid="gaze-cursor-toggle"]') as HTMLInputElement).click();
     });
@@ -1180,7 +1262,7 @@ describe("Phase 17.1 — slow calibration visuals (white target, black cursor, s
     expect(real.style.background).toBe("rgb(0, 0, 0)");
   });
 
-  it("running STILL gates the cursor behind the checkbox (Phase 16 behavior unchanged)", async () => {
+  it("running shows cursor automatically upon entering running (no opt-in restriction)", async () => {
     const controller = await startPanel();
     await act(async () => {
       controller.opts.onStatus({
@@ -1189,7 +1271,7 @@ describe("Phase 17.1 — slow calibration visuals (white target, black cursor, s
         gazePoint: { x: 0.2, y: 0.2, outOfViewport: false },
       });
     });
-    expect(container!.querySelector('[data-testid="gaze-cursor"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="gaze-cursor"]')).not.toBeNull();
   });
 });
 

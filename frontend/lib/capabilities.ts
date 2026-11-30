@@ -131,7 +131,7 @@ export function getCapabilityProfile(settings?: Settings): CapabilityProfile {
 
   // --- Runtime -------------------------------------------------------------
   const online: CapabilityState =
-    nav && typeof nav.onLine === "boolean" ? (nav.onLine ? "available" : "unavailable") : "unknown";
+    nav && typeof nav.onLine === "boolean" ? (nav.onLine ? "available" : "unavailable") : "available";
 
   // --- Preference-mirrored -------------------------------------------------
   const reducedMotion: CapabilityState =

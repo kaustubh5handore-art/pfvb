@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import { useSoundAlert, SoundKind } from "@/hooks/useSoundAlert";
 
@@ -97,7 +98,15 @@ export default function SoundPage() {
           className={`vb-mic-button ${running ? "vb-mic-recording" : ""}`}
           onClick={toggle}
         >
-          {running ? "⏹ Stop sound watch" : "🎙 Start sound watch"}
+          {running ? (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="stop" size={18} style={{ marginRight: 8 }} /> Stop sound watch
+            </span>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="mic" size={18} style={{ marginRight: 8 }} /> Start sound watch
+            </span>
+          )}
         </button>
 
         {listening && (

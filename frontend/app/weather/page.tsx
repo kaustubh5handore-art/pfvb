@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import { deliver } from "@/lib/deliver";
 
@@ -134,7 +135,13 @@ export default function WeatherPage() {
           onClick={check}
           disabled={loading}
         >
-          {loading ? "Checking…" : "🌡 Check weather at my location"}
+          {loading ? (
+            "Checking…"
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="thermometer" size={18} style={{ marginRight: 8 }} /> Check weather at my location
+            </span>
+          )}
         </button>
 
         {error && <div className="vb-answer-box vb-warn" role="alert">{error}</div>}
@@ -147,12 +154,23 @@ export default function WeatherPage() {
               Feels like {data.feels}°C · Wind {data.wind} km/h · Rain chance{" "}
               {data.precipProb}%
             </p>
-            {info.advice && <p className="weather-advice">💡 {info.advice}</p>}
+            {info.advice && (
+              <p className="weather-advice">
+                <BwIcon name="lightbulb" size={16} style={{ marginRight: 6 }} />
+                {info.advice}
+              </p>
+            )}
             {data.temp >= 40 && (
-              <p className="weather-advice">💡 Very hot — drink water often, avoid noon sun.</p>
+              <p className="weather-advice">
+                <BwIcon name="lightbulb" size={16} style={{ marginRight: 6 }} />
+                Very hot — drink water often, avoid noon sun.
+              </p>
             )}
             {data.temp <= 10 && (
-              <p className="weather-advice">💡 Very cold — wear warm layers.</p>
+              <p className="weather-advice">
+                <BwIcon name="lightbulb" size={16} style={{ marginRight: 6 }} />
+                Very cold — wear warm layers.
+              </p>
             )}
           </div>
         )}

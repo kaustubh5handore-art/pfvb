@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 const RECOVERY_DURATION_MS = 4000;
 
@@ -42,7 +43,7 @@ export default function OfflineBanner() {
       role="status"
       aria-live="polite"
     >
-      <span aria-hidden="true">{offline ? "📴" : "✅"}</span>
+      <span aria-hidden="true">{offline ? <BwIcon name="hazard" size={16} /> : <BwIcon name="check" size={16} />}</span>
       <span className="offline-banner-text">
         {offline
           ? "You appear to be offline. On-device tools (captions, sound alerts, SOS, reminders) still work — AI answers and saving need the internet."

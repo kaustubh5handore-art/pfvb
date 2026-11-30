@@ -9,6 +9,7 @@ import { useSpeechInput } from "@/hooks/useSpeechInput";
 import { detectLanguage, hintLocaleFromNavigator, WelcomeLanguage } from "@/lib/dora/languageDetect";
 import { isFirstLaunch, ONBOARDING_FLAG, ONBOARDING_VOICE_DONE } from "@/lib/firstLaunch";
 import { useSettings, type Settings } from "@/lib/settings";
+import { AgentExpression, type AgentExpressionState } from "@/components/agent/AgentExpression";
 
 /** The four supported example utterances, shown verbatim on the welcome screen. */
 const TRY_SAYING = [
@@ -172,9 +173,21 @@ export default function VoiceWelcome({ onDismissed }: VoiceWelcomeProps) {
   if (alreadyWelcomed) return null;
 
   const voiceAvailable = supported && online;
+  const doraExpressionState: AgentExpressionState = !online
+    ? "offline"
+    : error
+      ? "error"
+      : listening
+        ? "listening"
+        : heard
+          ? "thinking"
+          : "helping";
 
   return (
     <section className="vb-panel welcome-card" aria-labelledby="voice-welcome-title">
+      <div style={{ display: "flex", justifyContent: "center", marginBottom: "0.5rem" }}>
+        <AgentExpression state={doraExpressionState} size={64} variant="hero" animated />
+      </div>
       <h1 ref={headingRef} tabIndex={-1} id="voice-welcome-title" className="welcome-title">
         Welcome to PFVB
       </h1>

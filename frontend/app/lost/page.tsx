@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import { vibrate } from "@/lib/haptics";
 
@@ -87,7 +88,7 @@ export default function LostPage() {
             rel="noreferrer"
             onClick={() => vibrate("confirm")}
           >
-            🤖 Android — Find My Device ↗
+            <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> Android — Find My Device ↗
           </a>
           <a
             className="btn-secondary"
@@ -96,7 +97,7 @@ export default function LostPage() {
             rel="noreferrer"
             onClick={() => vibrate("confirm")}
           >
-            🍎 iPhone — Find My ↗
+            <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> iPhone — Find My ↗
           </a>
         </div>
         <p className="vb-hint">
@@ -135,7 +136,7 @@ export default function LostPage() {
           />
           <div className="guide-step-actions">
             <button type="button" className="btn-primary" onClick={save}>
-              {owner ? "✏️ Update owner info" : "💾 Save owner info"}
+              {owner ? "Update owner info" : "Save owner info"}
             </button>
             {owner && (
               <button type="button" className="btn-secondary" onClick={clear}>
@@ -145,7 +146,7 @@ export default function LostPage() {
           </div>
           {saved && (
             <p className="vb-hint" role="status">
-              ✅ Saved — the &quot;if found&quot; banner now shows on every PFVB page of
+              <BwIcon name="check" size={16} style={{ marginRight: 6 }} /> Saved — the &quot;if found&quot; banner now shows on every PFVB page of
               this device.
             </p>
           )}

@@ -221,26 +221,27 @@ const DIRECTIONS: Record<
 const CATALOG: Record<GuidanceLanguage, Record<string, GuidancePhrase>> = {
   english: {
     "camera-started": {
-      text: "Camera started. Position your face in front of the camera.",
+      text: "Camera started. Move into camera view.",
     },
-    "face-no-face": { text: "Move into the camera view." },
-    "face-face-too-far": { text: "Move closer." },
-    "face-face-too-close": { text: "Move farther away." },
+    "face-no-face": { text: "Move into camera view" },
+    "face-face-too-far": { text: "Move closer" },
+    "face-face-too-close": { text: "Move back slightly" },
     // Instruction = the corrective direction (measured condition inverted):
     // face-left (user on their own left) → move right.
-    "face-face-left": { text: "Move your face slightly right." },
-    "face-face-right": { text: "Move your face slightly left." },
-    "face-face-top": { text: "Move your face slightly down." },
-    "face-face-bottom": { text: "Move your face slightly up." },
-    "face-face-not-frontal": { text: "Keep your face straight." },
-    "face-face-centered": { text: "Hold your position." },
-    "face-face-unstable": { text: "Keep your head steady." },
-    "face-face-ready": { text: "Face position stable." },
+    "face-face-left": { text: "Move slightly right" },
+    "face-face-right": { text: "Move slightly left" },
+    "face-face-top": { text: "Move slightly down" },
+    "face-face-bottom": { text: "Move slightly up" },
+    "face-face-not-frontal": { text: "Keep your face straight" },
+    "face-face-centered": { text: "Hold still" },
+    "face-face-unstable": { text: "Face not detected. Reposition" },
+    "face-tracking-lost": { text: "Face not detected. Reposition" },
+    "face-face-ready": { text: "Starting calibration..." },
     "face-instructions": {
-      text: "Move your face into the center of the camera view and keep it steady.",
+      text: "Center your face.",
     },
     "face-ready-hold": {
-      text: "Your face is positioned. Keep your head steady. Gaze calibration will begin shortly.",
+      text: "Starting calibration...",
     },
     "calibration-restarted": { text: "Calibration restarted." },
     point: {
@@ -307,60 +308,64 @@ const CATALOG: Record<GuidanceLanguage, Record<string, GuidancePhrase>> = {
   },
   hindi: {
     "camera-started": {
-      text: "कैमरा चालू हो गया है। अपने चेहरे को कैमरे के सामने रखें।",
-      roman: "Camera chalu ho gaya hai. Apne chehre ko camera ke samne rakhein.",
+      text: "कैमरा चालू हो गया है। कैमरे के सामने आएं।",
+      roman: "Camera chalu ho gaya hai. Camera ke samne aayein.",
     },
     "face-no-face": {
-      text: "कैमरे के सामने आ जाएँ।",
-      roman: "Camera ke samne aa jayein.",
+      text: "कैमरे के सामने आएं",
+      roman: "Camera ke samne aayein",
     },
     "face-face-too-far": {
-      text: "थोड़ा पास आएं।",
-      roman: "Thoda paas aayein.",
+      text: "पास आएं",
+      roman: "Paas aayein",
     },
     "face-face-too-close": {
-      text: "थोड़ा दूर जाएं।",
-      roman: "Thoda door jayein.",
+      text: "थोड़ा पीछे जाएं",
+      roman: "Thoda peeche jaayein",
     },
     "face-face-left": {
-      text: "अपना चेहरा थोड़ा दाएँ ले जाएँ।",
-      roman: "Apna chehra thoda daen le jayein.",
+      text: "थोड़ा दाएँ जाएँ",
+      roman: "Thoda daen jaayein",
     },
     "face-face-right": {
-      text: "अपना चेहरा थोड़ा बाएँ ले जाएँ।",
-      roman: "Apna chehra thoda baen le jayein.",
+      text: "थोड़ा बाएँ जाएँ",
+      roman: "Thoda baen jaayein",
     },
     "face-face-top": {
-      text: "अपना चेहरा थोड़ा नीचे ले जाएँ।",
-      roman: "Apna chehra thoda neeche le jayein.",
+      text: "थोड़ा नीचे आएँ",
+      roman: "Thoda neeche aayein",
     },
     "face-face-bottom": {
-      text: "अपना चेहरा थोड़ा ऊपर ले जाएँ।",
-      roman: "Apna chehra thoda oopar le jayein.",
+      text: "थोड़ा ऊपर आएँ",
+      roman: "Thoda upar aayein",
     },
     "face-face-not-frontal": {
-      text: "अपना चेहरा सीधा रखें।",
-      roman: "Apna chehra seedha rakhein.",
+      text: "चेहरा सीधा रखें",
+      roman: "Chehra seedha rakhein",
     },
     "face-face-centered": {
-      text: "अपनी जगह बने रहें।",
-      roman: "Apni jagah bane rahein.",
+      text: "स्थिर रहें",
+      roman: "Sthir rahein",
     },
     "face-face-unstable": {
-      text: "सिर स्थिर रखें।",
-      roman: "Sir sthir rakhein.",
+      text: "चेहरा नहीं दिखा। फिर से सामने आएं",
+      roman: "Chehra nahin dikha. Phir se samne aayein",
+    },
+    "face-tracking-lost": {
+      text: "चेहरा नहीं दिखा। फिर से सामने आएं",
+      roman: "Chehra nahin dikha. Phir se samne aayein",
     },
     "face-face-ready": {
-      text: "चेहरा स्थिर है।",
-      roman: "Chehra sthir hai.",
+      text: "कैलिब्रेशन शुरू हो रहा है...",
+      roman: "Calibration shuru ho raha hai...",
     },
     "face-instructions": {
-      text: "अपने चेहरे को कैमरे के बीच में रखें और स्थिर रखें।",
-      roman: "Apne chehre ko camera ke beech mein rakhein aur sthir rakhein.",
+      text: "चेहरा बीच में लाएं।",
+      roman: "Chehra beech mein laayein.",
     },
     "face-ready-hold": {
-      text: "आपका चेहरा सही जगह है। सिर स्थिर रखें। जल्द ही कैलिब्रेशन शुरू होगा।",
-      roman: "Aapka chehra sahi jagah hai. Sir sthir rakhein. Jald hi calibration shuru hoga.",
+      text: "कैलिब्रेशन शुरू हो रहा है...",
+      roman: "Calibration shuru ho raha hai...",
     },
     "calibration-restarted": {
       text: "कैलिब्रेशन फिर से शुरू हो रहा है।",
@@ -462,60 +467,64 @@ const CATALOG: Record<GuidanceLanguage, Record<string, GuidancePhrase>> = {
   },
   marathi: {
     "camera-started": {
-      text: "कॅमेरा सुरू झाला आहे। आपला चेहरा कॅमेरासमोर ठेवा.",
-      roman: "Camera suru zhala ahe. Apla chehra cameraasamor theva.",
+      text: "कॅमेरा सुरू झाला आहे। कॅमेरासमोर या.",
+      roman: "Camera suru zhala ahe. Cameraasamor ya.",
     },
     "face-no-face": {
-      text: "कॅमेरासमोर या.",
-      roman: "Cameraasamor ya.",
+      text: "कॅमेरासमोर या",
+      roman: "Cameraasamor ya",
     },
     "face-face-too-far": {
-      text: "थोडे जवळ या.",
-      roman: "Thode javal ya.",
+      text: "जवळ या",
+      roman: "Javal ya",
     },
     "face-face-too-close": {
-      text: "थोडे दूर व्हा.",
-      roman: "Thode door vha.",
+      text: "थोडे मागे व्हा",
+      roman: "Thode maage vha",
     },
     "face-face-left": {
-      text: "आपला चेहरा थोडा उजवीकडे ने जा.",
-      roman: "Apla chehra thoda ujvikade ne ja.",
+      text: "थोडे उजवीकडे व्हा",
+      roman: "Thode ujveekade vha",
     },
     "face-face-right": {
-      text: "आपला चेहरा थोडा डावीकडे ने जा.",
-      roman: "Apla chehra thoda davikade ne ja.",
+      text: "थोडे डावीकडे व्हा",
+      roman: "Thode daaveekade vha",
     },
     "face-face-top": {
-      text: "आपला चेहरा थोडा खाली ने जा.",
-      roman: "Apla chehra thoda khali ne ja.",
+      text: "थोडे खाली व्हा",
+      roman: "Thode khaalee vha",
     },
     "face-face-bottom": {
-      text: "आपला चेहरा थोडा वर ने जा.",
-      roman: "Apla chehra thoda var ne ja.",
+      text: "थोडे वर व्हा",
+      roman: "Thode var vha",
     },
     "face-face-not-frontal": {
-      text: "आपला चेहरा सरळ ठेवा.",
-      roman: "Apla chehra saral theva.",
+      text: "चेहरा सरळ ठेवा",
+      roman: "Chehra saral theva",
     },
     "face-face-centered": {
-      text: "आपल्या जागेवर थांबा.",
-      roman: "Aplya jagevar thamba.",
+      text: "शांत राहा",
+      roman: "Shaant raaha",
     },
     "face-face-unstable": {
-      text: "डोके स्थिर ठेवा.",
-      roman: "Doke sthir theva.",
+      text: "चेहरा आढळला नाही. पुन्हा समोर या",
+      roman: "Chehra aadhalla naahi. Punha samor ya",
+    },
+    "face-tracking-lost": {
+      text: "चेहरा आढळला नाही. पुन्हा समोर या",
+      roman: "Chehra aadhalla naahi. Punha samor ya",
     },
     "face-face-ready": {
-      text: "चेहरा स्थिर आहे.",
-      roman: "Chehra sthir ahe.",
+      text: "कॅलिब्रेशन सुरू होत आहे...",
+      roman: "Calibration suru hot aahe...",
     },
     "face-instructions": {
-      text: "आपला चेहरा कॅमेराच्या मध्यात ठेवा आणि स्थिर ठेवा.",
-      roman: "Apla chehra camerachya madhyat theva aani sthir theva.",
+      text: "चेहरा मध्यभागी आणा.",
+      roman: "Chehra madhyabhagi aana.",
     },
     "face-ready-hold": {
-      text: "आपला चेहरा योग्य जागी आहे। डोके स्थिर ठेवा। लवकरच कॅलिब्रेशन सुरू होईल.",
-      roman: "Apla chehra yogya jagi ahe. Doke sthir theva. Lavakarach calibration suru hoil.",
+      text: "कॅलिब्रेशन सुरू होत आहे...",
+      roman: "Calibration suru hot aahe...",
     },
     "calibration-restarted": {
       text: "कॅलिब्रेशन पुन्हा सुरू होत आहे.",
@@ -620,60 +629,64 @@ const CATALOG: Record<GuidanceLanguage, Record<string, GuidancePhrase>> = {
   },
   tamil: {
     "camera-started": {
-      text: "கேமரா இயக்கப்பட்டது. உங்கள் முகத்தை கேமரா முன் வையுங்கள்.",
-      roman: "Camera iyakkappattathu. Ungal mugathai camera mun vaiyungal.",
+      text: "கேமரா இயக்கப்பட்டது. கேமரா முன் வாருங்கள்.",
+      roman: "Camera iyakkappattathu. Camera mun vaarungal.",
     },
     "face-no-face": {
-      text: "கேமரா முன் வாருங்கள்.",
-      roman: "Camera mun vaarungal.",
+      text: "கேமரா முன் வாருங்கள்",
+      roman: "Camera mun vaarungal",
     },
     "face-face-too-far": {
-      text: "அருகில் வாருங்கள்.",
-      roman: "Arugil vaarungal.",
+      text: "அருகில் வாருங்கள்",
+      roman: "Arugil vaarungal",
     },
     "face-face-too-close": {
-      text: "சற்று தள்ளி நில்லுங்கள்.",
-      roman: "Satru thalli nillungal.",
+      text: "சற்று பின் செல்லுங்கள்",
+      roman: "Satru pin sellungal",
     },
     "face-face-left": {
-      text: "உங்கள் முகத்தை சற்று வலதுபுறம் நகர்த்துங்கள்.",
-      roman: "Ungal mugathai satru valathupuram nagarthungal.",
+      text: "சற்று வலதுபுறம் நகருங்கள்",
+      roman: "Satru valathupuram nagarungal",
     },
     "face-face-right": {
-      text: "உங்கள் முகத்தை சற்று இடதுபுறம் நகர்த்துங்கள்.",
-      roman: "Ungal mugathai satru idathupuram nagarthungal.",
+      text: "சற்று இடதுபுறம் நகருங்கள்",
+      roman: "Satru idathupuram nagarungal",
     },
     "face-face-top": {
-      text: "உங்கள் முகத்தை சற்று கீழே நகர்த்துங்கள்.",
-      roman: "Ungal mugathai satru keele nagarthungal.",
+      text: "சற்று கீழே வாருங்கள்",
+      roman: "Satru keezhe vaarungal",
     },
     "face-face-bottom": {
-      text: "உங்கள் முகத்தை சற்று மேலே நகர்த்துங்கள்.",
-      roman: "Ungal mugathai satru mele nagarthungal.",
+      text: "சற்று மேலே வாருங்கள்",
+      roman: "Satru maele vaarungal",
     },
     "face-face-not-frontal": {
-      text: "உங்கள் முகத்தை நேராக வையுங்கள்.",
-      roman: "Ungal mugathai neraaga vaiyungal.",
+      text: "முகத்தை நேராக வையுங்கள்",
+      roman: "Mugathai neraaga vaiyungal",
     },
     "face-face-centered": {
-      text: "உங்கள் நிலையில் இருங்கள்.",
-      roman: "Ungal nilaiyil irungal.",
+      text: "அசையாமல் இருங்கள்",
+      roman: "Asaiyaamal irungal",
     },
     "face-face-unstable": {
-      text: "தலையை நிலையாக வையுஙள்.",
-      roman: "Thalaiyai nilaiyaaga vaiyungal.",
+      text: "முகம் தெரியவில்லை. மீண்டும் நிலைநிறுத்தவும்",
+      roman: "Mugam theriyavillai. Meendum nilainiruthavum",
+    },
+    "face-tracking-lost": {
+      text: "முகம் தெரியவில்லை. மீண்டும் நிலைநிறுத்தவும்",
+      roman: "Mugam theriyavillai. Meendum nilainiruthavum",
     },
     "face-face-ready": {
-      text: "முகம் நிலையாக உள்ளது.",
-      roman: "Mugam nilaiyaaga ullathu.",
+      text: "அளவுத்திருத்தம் தொடங்குகிறது...",
+      roman: "Alavuthiruththam thodangugirathu...",
     },
     "face-instructions": {
-      text: "உங்கள் முகத்தை கேமராவின் நடுவே வைத்து நிலையாக வையுங்கள்.",
-      roman: "Ungal mugathai cameravin naduve vaithu nilaiyaaga vaiyungal.",
+      text: "முகத்தை நடுவில் வைக்கவும்.",
+      roman: "Mugathai naduvil vaikkavum.",
     },
     "face-ready-hold": {
-      text: "உங்கள் முகம் சரியான இடத்தில் உள்ளது. தலையை நிலையாக வையுங்கள். விரைவில் ஒருங்கிணைப்பு தொடங்கும்.",
-      roman: "Ungal mugam sariyaana idathil ullathu. Thalaiyai nilaiyaaga vaiyungal. Viraivil orunginaippu thodangum.",
+      text: "அளவுத்திருத்தம் தொடங்குகிறது...",
+      roman: "Alavuthiruththam thodangugirathu...",
     },
     "calibration-restarted": {
       text: "ஒருங்கிணைப்பு மீண்டும் தொடங்குகிறது.",
@@ -801,7 +814,54 @@ export interface GuidanceEngineOptions {
   cancelSpeech: () => void;
   /** Clock injection for deterministic tests (default Date.now). */
   now?: () => number;
+  /** Part 4: concise instructions during calibration (default false for test backward compatibility). */
+  concise?: boolean;
 }
+
+export const CONCISE_CATALOG: Record<
+  GuidanceLanguage,
+  {
+    noFace: GuidancePhrase;
+    centerFace: GuidancePhrase;
+    holdStill: GuidancePhrase;
+    startingCal: GuidancePhrase;
+    lookAtDot: GuidancePhrase;
+    ready: GuidancePhrase;
+  }
+> = {
+  english: {
+    noFace: { text: "Face not detected." },
+    centerFace: { text: "Center your face." },
+    holdStill: { text: "Hold still." },
+    startingCal: { text: "Starting calibration." },
+    lookAtDot: { text: "Look at the dot." },
+    ready: { text: "Eye control ready." },
+  },
+  hindi: {
+    noFace: { text: "चेहरा नहीं दिखा।", roman: "Chehra nahin dikha." },
+    centerFace: { text: "चेहरा बीच में लाएं।", roman: "Chehra beech mein laayein." },
+    holdStill: { text: "स्थिर रहें।", roman: "Sthir rahein." },
+    startingCal: { text: "कैलिब्रेशन शुरू हो रहा है।", roman: "Calibration shuru ho raha hai." },
+    lookAtDot: { text: "बिंदु को देखें।", roman: "Bindu ko dekhein." },
+    ready: { text: "आई कंट्रोल तैयार है।", roman: "Eye control taiyar hai." },
+  },
+  marathi: {
+    noFace: { text: "चेहरा आढळला नाही.", roman: "Chehra aadhalla naahi." },
+    centerFace: { text: "चेहरा मध्यभागी आणा.", roman: "Chehra madhyabhagi aana." },
+    holdStill: { text: "स्थिर राहा.", roman: "Sthir raha." },
+    startingCal: { text: "कॅलिब्रेशन सुरू होत आहे.", roman: "Calibration suru hot aahe." },
+    lookAtDot: { text: "ठिपक्याकडे पहा.", roman: "Thipkyakade paha." },
+    ready: { text: "आय कंट्रोल तयार आहे.", roman: "Eye control tyaar aahe." },
+  },
+  tamil: {
+    noFace: { text: "முகம் கண்டறியப்படவில்லை.", roman: "Mugam kandariyappadavillai." },
+    centerFace: { text: "முகத்தை நடுவில் வைக்கவும்.", roman: "Mugathai naduvil vaikkavum." },
+    holdStill: { text: "அசையாமல் இருங்கள்.", roman: "Asaiyamal irungal." },
+    startingCal: { text: "அளவீடு தொடங்குகிறது.", roman: "Alaveedu thodangugiradhu." },
+    lookAtDot: { text: "புள்ளியைப் பார்க்கவும்.", roman: "Pulliyai paarkkavum." },
+    ready: { text: "கண் கட்டுப்பாடு தயார்.", roman: "Kan kattuppadu thayaar." },
+  },
+};
 
 export interface GuidanceEngine {
   /**
@@ -861,8 +921,13 @@ export function formatGuidance(
   const cat = CATALOG[language] ?? CATALOG.english;
   switch (event.kind) {
     case "face": {
-      const entry = cat[`face-${event.condition}`];
-      return entry ?? null;
+      const key =
+        event.condition === "no-face"
+          ? "face-no-face"
+          : event.condition === "tracking-lost"
+            ? "face-tracking-lost"
+            : `face-${event.condition}`;
+      return cat[key] ?? cat["face-face-unstable"] ?? null;
     }
     case "point": {
       const n = event.index + 1;
@@ -1041,7 +1106,44 @@ export function createGazeGuidanceEngine(
         onSpoken?.(); // unblock speech-paced callers even when dead
         return false;
       }
-      const phrase = formatGuidance(event, language);
+      let phrase: GuidancePhrase | null = null;
+      let cat: (typeof CONCISE_CATALOG)[GuidanceLanguage] | undefined;
+      if (options.concise) {
+        cat = CONCISE_CATALOG[language] || CONCISE_CATALOG.english;
+        if (event.kind === "face") {
+          if (event.condition === "no-face" || event.condition === "tracking-lost") {
+            phrase = cat.noFace;
+          } else if (event.condition === "face-centered") {
+            phrase = cat.holdStill;
+          } else if (event.condition === "face-ready") {
+            phrase = cat.startingCal;
+          } else {
+            phrase = cat.centerFace;
+          }
+        } else if (event.kind === "face-instructions") {
+          phrase = cat.centerFace;
+        } else if (event.kind === "face-ready-hold") {
+          phrase = cat.startingCal;
+        } else if (
+          event.kind === "point" ||
+          event.kind === "point-advance" ||
+          event.kind === "point-nudge" ||
+          event.kind === "validation-point" ||
+          event.kind === "independent-validation-point"
+        ) {
+          phrase = cat.lookAtDot;
+        } else if (
+          event.kind === "calibration-success" ||
+          event.kind === "validation-success" ||
+          event.kind === "independent-validation-success"
+        ) {
+          phrase = cat.ready;
+        } else {
+          phrase = formatGuidance(event, language);
+        }
+      } else {
+        phrase = formatGuidance(event, language);
+      }
       if (!phrase) {
         onSpoken?.();
         return false;
@@ -1049,8 +1151,14 @@ export function createGazeGuidanceEngine(
       const key = eventKey(event);
       const t = now();
 
+      // In concise mode, "Look at the dot." is spoken once at the start of calibration, not repeated 9 times
+      if (options.concise && phrase === cat?.lookAtDot && lastText === phrase.text) {
+        onSpoken?.();
+        return false;
+      }
+
       if (event.kind === "face") {
-        const same = lastKey === key;
+        const same = lastKey === key || (options.concise && lastText === phrase.text);
         if (same && t - lastAt < FACE_SAME_REPEAT_MS) {
           onSpoken?.();
           return false;

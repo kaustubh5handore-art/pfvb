@@ -41,10 +41,8 @@ import {
 export default function GazeControlPanel() {
   const [settings, update] = useSettings();
   const [status, setStatus] = useState<PeekrGazeStatus>({ state: "off" });
-  /** Phase 16.2/T6: local gaze-position diagnostic — opt-in, off by default
-   *  (the panel stays uncluttered; the adapter emits the mapped point
-   *  whenever the session runs, this only gates its display). */
-  const [showCursor, setShowCursor] = useState(false);
+  /** Eye-controlled cursor is active by default upon entering running (no hidden opt-in restriction). */
+  const [showCursor, setShowCursor] = useState(true);
   /** Phase 16.3/T3: per-target calibration evidence — opt-in, off by default
    *  (session-local numeric summaries; never an accuracy/confidence claim). */
   const [showCalDiag, setShowCalDiag] = useState(false);
@@ -53,6 +51,7 @@ export default function GazeControlPanel() {
    *  (the cached controller is rebuilt when the flag changed, so a running
    *  session can never mix nine-point and sixteen-point behavior). */
   const [denseGrid, setDenseGrid] = useState(false);
+  const [copiedDiagJson, setCopiedDiagJson] = useState(false);
   /** Which experimentalDenseGrid flag the cached controller was built with. */
   const controllerGridRef = useRef<boolean | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -103,8 +102,6 @@ export default function GazeControlPanel() {
     }
     const engine = createGazeGuidanceEngine(
       {
-        // Phase 17.1: onEnd is the speech-completion signal the adapter's
-        // pacing sequencer waits for (speechTimeoutMs always backs it up).
         speak: (text, roman, interrupt, onEnd) => {
           if (typeof navigator !== "undefined" && !navigator.onLine) {
             onEnd?.();
@@ -113,6 +110,7 @@ export default function GazeControlPanel() {
           speak(text, interrupt ? "critical" : "normal", roman, onEnd);
         },
         cancelSpeech: () => stopSpeaking(),
+        concise: true,
       },
       settings.primaryLanguage
     );
@@ -132,8 +130,70 @@ export default function GazeControlPanel() {
   useEffect(() => {
     if (status.state === "off" || status.state === "paused" || status.state === "error") {
       guidanceRef.current?.cancel();
+    } else if (status.state === "running") {
+      setShowCursor(true);
     }
   }, [status.state]);
+
+  const handleExportDiagnosticsJson = useCallback(() => {
+    const payload = {
+      timestamp: new Date().toISOString(),
+      state: status.state,
+      camera: {
+        active: status.pipeline?.cameraActive ?? false,
+        framesReceived: status.pipeline?.cameraFramesReceived ?? status.pipeline?.faceMeshFrames ?? 0,
+        meshFrames: status.pipeline?.faceMeshFrames ?? 0,
+      },
+      face: {
+        detected: status.pipeline?.faceDetected ?? false,
+        detectedFrames: status.pipeline?.faceDetectedFrames ?? 0,
+        condition: status.pipeline?.faceCondition ?? "unknown",
+        stabilityMs: status.pipeline?.faceStabilityMs ?? 0,
+        confidence: status.pipeline?.confidence ?? 0,
+        eyeLandmarksDetected: status.pipeline?.eyeLandmarksDetected ?? false,
+      },
+      inference: {
+        requests: status.pipeline?.inferenceRequests ?? 0,
+        successes: status.pipeline?.inferenceSuccesses ?? 0,
+        errors: status.pipeline?.inferenceErrors ?? 0,
+        workerError: status.pipeline?.workerError ?? null,
+      },
+      gaze: {
+        validOutputs: status.pipeline?.validGazeOutputs ?? 0,
+        invalidOutputs: status.pipeline?.invalidGazeOutputs ?? 0,
+        callbacksEmitted: status.pipeline?.gazeCallbacksEmitted ?? 0,
+        coordsProduced: status.pipeline?.gazeCoordsProduced ?? false,
+        calibratedProduced: status.pipeline?.calibratedCoordsProduced ?? false,
+      },
+      calibration: {
+        samplesAccepted: status.diagnostics?.samplesAccepted ?? 0,
+        step: status.calibration?.step ?? 0,
+        totalSteps: status.calibration?.fitGridTotal ?? 9,
+        progressPercent: Math.round((status.calibration?.progress ?? 0) * 100),
+        droppedStale: status.diagnostics?.droppedStaleFrame ?? 0,
+        droppedInvalid: status.diagnostics?.droppedInvalidCoord ?? 0,
+        droppedSettle: status.diagnostics?.droppedSettle ?? 0,
+      },
+      cursor: {
+        updatesCount: status.pipeline?.cursorUpdatesCount ?? 0,
+        rendered: status.pipeline?.cursorRendered ?? false,
+        movementUpdated: status.pipeline?.cursorMovementUpdated ?? false,
+        currentPoint: status.gazePoint ?? null,
+      },
+      blinkSelection: {
+        blinkEventsCount: status.pipeline?.blinkEventsCount ?? 0,
+        intentionalClicksCount: status.pipeline?.blinkClicksCount ?? 0,
+        rejectedNaturalBlinksCount: status.pipeline?.rejectedNaturalBlinksCount ?? 0,
+      },
+    };
+    const jsonStr = JSON.stringify(payload, null, 2);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(jsonStr).then(() => {
+        setCopiedDiagJson(true);
+        setTimeout(() => setCopiedDiagJson(false), 2500);
+      }).catch(() => {});
+    }
+  }, [status]);
 
   const makeController = useCallback((experimentalDenseGrid: boolean) => {
     return createPeekrGazeController({
@@ -159,18 +219,18 @@ export default function GazeControlPanel() {
       onGuidance: (event, onSpoken) => {
         const engine = guidanceRef.current;
         if (engine) engine.notify(event, onSpoken);
-        else onSpoken?.();
+        // Part 4: Do not make speech completion block calibration target progression.
+        onSpoken?.();
       },
-      // Phase 17.1/T2-T5: production slow calibration — face-positioning
-      // prerequisite, speech-paced white targets, honest provisional cursor,
-      // post-fit validation pass with real on-target verification. All
-      // timings are documented in SlowCalibrationOptions.
+      // Phase 17.1/T2-T5: production calibration — face-positioning
+      // prerequisite, concise speech, honest provisional cursor,
+      // and fast automatic progression.
       slowCalibration: {
         faceStage: true,
-        faceStableMs: 1500,
+        faceStableMs: 800,
         faceSignalTimeoutMs: 8000,
-        reactionMs: 1500,
-        minDisplayMs: 3500,
+        reactionMs: 50,
+        minDisplayMs: 250,
         speechTimeoutMs: 8000,
         nudgeAfterMs: 12000,
         provisionalCursor: true,
@@ -188,6 +248,7 @@ export default function GazeControlPanel() {
           maxRetriesPerPoint: 1,
         },
       },
+      calibrationSettleMs: 250,
     });
   }, []);
 
@@ -316,6 +377,25 @@ export default function GazeControlPanel() {
               {status.message}
             </p>
           )}
+          {running && (
+            <div
+              data-testid="gaze-running-prompt"
+              role="status"
+              aria-live="polite"
+              className="vb-hint"
+              style={{
+                fontWeight: 600,
+                color: "var(--pfvb-accent, #16a34a)",
+                marginTop: "0.25rem",
+                padding: "0.35rem 0.6rem",
+                borderRadius: "6px",
+                background: "rgba(22, 163, 74, 0.08)",
+                display: "inline-block",
+              }}
+            >
+              Eye Control Ready: Look to move. Blink to click.
+            </div>
+          )}
           {calibrating && status.calibration && (
             <p className="vb-hint" role="status" aria-live={voiceOn ? "off" : "polite"}>
               {/* Phase 17.1/T2+T5: stage-aware progress line — the face
@@ -323,7 +403,7 @@ export default function GazeControlPanel() {
                   own honest text; collecting/settling keep the exact wording
                   the existing UI and tests rely on. */}
               {status.calibration.stage === "positioning"
-                ? "Positioning face — calibration targets start after your face is steady and centered."
+                ? `Positioning face — ${status.calibration.setupStepLabel ?? "2. Center your face."}`
                 : status.calibration.stage === "validating"
                   ? `Verifying calibration — look at point ${
                       status.calibration.step + 1
@@ -519,17 +599,63 @@ export default function GazeControlPanel() {
                     boxShadow: "0 0 0 4px rgba(0, 0, 0, 0.85)",
                     zIndex: 60,
                     pointerEvents: "none",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
-                />
+                >
+                  <svg
+                    width="64"
+                    height="64"
+                    viewBox="0 0 64 64"
+                    style={{ position: "absolute", top: 0, left: 0, transform: "rotate(-90deg)" }}
+                  >
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="26"
+                      fill="none"
+                      stroke="#e5e7eb"
+                      strokeWidth="5"
+                    />
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="26"
+                      fill="none"
+                      stroke={status.calibration.phase === "settling" ? "#9ca3af" : "#2563eb"}
+                      strokeWidth="5"
+                      strokeDasharray="163.36"
+                      strokeDashoffset={
+                        163.36 * (1 - Math.min(1, Math.max(0, status.calibration.progress)))
+                      }
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span
+                    style={{
+                      position: "relative",
+                      zIndex: 2,
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      color: "#111827",
+                      fontFamily: "monospace",
+                    }}
+                  >
+                    {status.calibration.phase === "settling"
+                      ? "•••"
+                      : `${Math.round(status.calibration.progress * 100)}%`}
+                  </span>
+                </div>
               )}
               <p className="setting-hint" role="status">
                 {status.calibration.stage === "positioning"
-                  ? "Center your face in the camera view and hold still. Calibration targets appear once your face is positioned."
+                  ? `Center your face. ${status.message || "Follow the on-screen guidance."}`
                   : status.calibration.stage === "validating"
                     ? "Look at each marker as it is verified and hold still. Gaze control turns on only after every point is verified."
                     : status.calibration.stage === "independent-validating"
                       ? "Look at each held-out marker and hold still. These four positions were never used to fit the mapping. Gaze control turns on only after all four pass."
-                      : "Look at the marked screen corner and hold still until it moves to the next one. Calibration stays in memory for this session only."}
+                      : "Look at the dot. Hold still until it moves to the next one."}
               </p>
             </>
           )}
@@ -580,8 +706,8 @@ export default function GazeControlPanel() {
               data-provisional={status.gazePoint.provisional ? "true" : "false"}
               style={{
                 position: "fixed",
-                top: `${status.gazePoint.y * 100}%`,
-                left: `${status.gazePoint.x * 100}%`,
+                top: `${Math.min(99, Math.max(1, status.gazePoint.y * 100))}%`,
+                left: `${Math.min(99, Math.max(1, status.gazePoint.x * 100))}%`,
                 transform: "translate(-50%, -50%)",
                 width: 18,
                 height: 18,
@@ -620,18 +746,87 @@ export default function GazeControlPanel() {
               video, landmarks, or coordinates). A stuck calibration showing
               all zeros proves results never reached the adapter; the settle
               counter shows how many transition frames were rejected. */}
-          {status.diagnostics && (
-            <p className="setting-hint" data-testid="gaze-diagnostics">
-              Camera: {status.pipeline?.cameraActive ? "active" : "standby"} ·{" "}
-              Face: {status.pipeline?.faceCondition || "detecting"} ·{" "}
-              Pipeline: {status.diagnostics.framesReceived} gaze frames (
-              {status.pipeline?.faceMeshFrames ?? status.diagnostics.framesReceived} mesh ·{" "}
-              {status.pipeline?.faceDetectedFrames ?? 0} face detected) ·{" "}
-              {status.diagnostics.samplesAccepted} calibration samples ·{" "}
-              {status.diagnostics.droppedStaleFrame} stale dropped ·{" "}
-              {status.diagnostics.droppedInvalidCoord} invalid dropped ·{" "}
-              {status.diagnostics.droppedSettle ?? 0} settling dropped
-            </p>
+          {(status.diagnostics || status.pipeline) && (
+            <details
+              open
+              className="gaze-diagnostics-details"
+              style={{
+                marginTop: "0.5rem",
+                padding: "0.5rem",
+                borderRadius: "8px",
+                border: "1px solid var(--pfvb-border, #e5e7eb)",
+                background: "rgba(0,0,0,0.02)",
+              }}
+            >
+              <summary
+                className="setting-sub"
+                style={{ cursor: "pointer", fontWeight: 600, userSelect: "none" }}
+              >
+                Pipeline Diagnostics &amp; Verification
+              </summary>
+              <div style={{ marginTop: "0.35rem" }}>
+                {status.diagnostics && (
+                  <p className="setting-hint" data-testid="gaze-diagnostics" style={{ margin: "0.2rem 0" }}>
+                    Camera: {status.pipeline?.cameraActive ? "active" : "standby"} ·{" "}
+                    Face: {status.pipeline?.faceCondition || "detecting"} ·{" "}
+                    Pipeline: {status.diagnostics.framesReceived} gaze frames (
+                    {status.pipeline?.faceMeshFrames ?? status.diagnostics.framesReceived} mesh ·{" "}
+                    {status.pipeline?.faceDetectedFrames ?? 0} face detected) ·{" "}
+                    {status.diagnostics.samplesAccepted} calibration samples ·{" "}
+                    {status.diagnostics.droppedStaleFrame} stale dropped ·{" "}
+                    {status.diagnostics.droppedInvalidCoord} invalid dropped ·{" "}
+                    {status.diagnostics.droppedSettle ?? 0} settling dropped
+                  </p>
+                )}
+                {status.pipeline && (
+                  <p className="setting-hint" data-testid="gaze-pipeline-stages" style={{ margin: "0.2rem 0" }}>
+                    Pipeline stages: Face [{status.pipeline.faceDetected ? "✓ detected" : "—"}] · Eye landmarks [
+                    {status.pipeline.eyeLandmarksDetected ? "✓ detected" : "—"}] · Gaze coords [
+                    {status.pipeline.gazeCoordsProduced ? "✓ produced" : "—"}] · Calibrated coords [
+                    {status.pipeline.calibratedCoordsProduced ? "✓ produced" : "—"}] · Cursor rendered [
+                    {status.pipeline.cursorRendered ? "✓ rendered" : "—"}] · Motion [
+                    {status.pipeline.cursorMovementUpdated ? "✓ updated" : "—"}]
+                    {status.pipeline.cameraFramesReceived !== undefined && status.pipeline.cameraFramesReceived > 0 && (
+                      <> · Camera frames: {status.pipeline.cameraFramesReceived}</>
+                    )}
+                    {status.calibration && (
+                      <> · Calibration: step {status.calibration.step + 1}/{status.calibration.fitGridTotal ?? 9} ({Math.round((status.calibration.progress ?? 0) * 100)}%)</>
+                    )}
+                    {status.pipeline.inferenceRequests !== undefined && status.pipeline.inferenceRequests > 0 && (
+                      <> · Inference: {status.pipeline.inferenceRequests} req / {status.pipeline.inferenceSuccesses ?? 0} ok / {status.pipeline.inferenceErrors ?? 0} err</>
+                    )}
+                    {status.pipeline.validGazeOutputs !== undefined && status.pipeline.validGazeOutputs > 0 && (
+                      <> · Gaze: {status.pipeline.validGazeOutputs} valid / {status.pipeline.invalidGazeOutputs ?? 0} invalid ({status.pipeline.gazeCallbacksEmitted ?? 0} emitted)</>
+                    )}
+                    {status.pipeline.cursorUpdatesCount !== undefined && status.pipeline.cursorUpdatesCount > 0 && (
+                      <> · Cursor updates: {status.pipeline.cursorUpdatesCount}</>
+                    )}
+                    {status.pipeline.blinkEventsCount !== undefined && status.pipeline.blinkEventsCount > 0 && (
+                      <> · Blinks: {status.pipeline.blinkEventsCount} total ({status.pipeline.blinkClicksCount ?? 0} clicks, {status.pipeline.rejectedNaturalBlinksCount ?? 0} natural rejected)</>
+                    )}
+                    {status.pipeline.blinkClicksCount !== undefined && status.pipeline.blinkClicksCount > 0 && status.pipeline.blinkEventsCount === undefined && (
+                      <> · Blink clicks: {status.pipeline.blinkClicksCount}</>
+                    )}
+                    {status.pipeline.workerError && (
+                      <span style={{ color: "#dc2626", fontWeight: "bold" }}>
+                        {" "}· Worker error: {status.pipeline.workerError}
+                      </span>
+                    )}
+                  </p>
+                )}
+                <div style={{ marginTop: "0.35rem" }}>
+                  <button
+                    type="button"
+                    className="vb-button"
+                    style={{ fontSize: "0.75rem", padding: "0.2rem 0.5rem" }}
+                    onClick={handleExportDiagnosticsJson}
+                    data-testid="gaze-export-diagnostics-btn"
+                  >
+                    {copiedDiagJson ? "✓ Copied Diagnostic JSON" : "Copy Diagnostic JSON"}
+                  </button>
+                </div>
+              </div>
+            </details>
           )}
           {/* Phase 16.3/T3: per-target calibration evidence — opt-in, local,
               numeric summaries only (raw model outputs, spread, the real
@@ -763,6 +958,24 @@ export default function GazeControlPanel() {
                             ? ` · held-out mean ${Math.round(
                                 status.calibrationDiagnostics.fit.heldOut.meanPx
                               )}px`
+                            : ""
+                        }${
+                          status.calibrationDiagnostics.fit.modelType
+                            ? ` · model ${status.calibrationDiagnostics.fit.modelType}`
+                            : ""
+                        }${
+                          status.calibrationDiagnostics.fit.gains
+                            ? ` (gain x: ${status.calibrationDiagnostics.fit.gains.x.toFixed(2)}, y: ${status.calibrationDiagnostics.fit.gains.y.toFixed(2)})`
+                            : ""
+                        }${
+                          status.calibrationDiagnostics.fit.crossAxis &&
+                          (Math.abs(status.calibrationDiagnostics.fit.crossAxis.xFromY) > 0.01 ||
+                            Math.abs(status.calibrationDiagnostics.fit.crossAxis.yFromX) > 0.01)
+                            ? ` [cross x<-y: ${status.calibrationDiagnostics.fit.crossAxis.xFromY.toFixed(2)}, y<-x: ${status.calibrationDiagnostics.fit.crossAxis.yFromX.toFixed(2)}]`
+                            : ""
+                        }${
+                          status.calibrationDiagnostics.rejectionReason
+                            ? ` · reason: ${status.calibrationDiagnostics.rejectionReason}`
                             : ""
                         }`
                       : "Fit: not run yet this session."}

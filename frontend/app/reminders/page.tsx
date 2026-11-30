@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import { useSpeechInput } from "@/hooks/useSpeechInput";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -175,7 +176,7 @@ export default function RemindersPage() {
               }}
               aria-label="Speak the reminder text"
             >
-              {listening ? "●" : "🎙"}
+              {listening ? "●" : <BwIcon name="mic" size={16} />}
             </button>
           </div>
           <label htmlFor="rem-due">When?</label>
@@ -217,7 +218,7 @@ export default function RemindersPage() {
             <ul className="guide-steps" aria-label="Upcoming reminders">
               {pending.map((r) => (
                 <li key={r.id} className="guide-step guide-step-current">
-                  <span className="guide-step-number" aria-hidden="true">⏰</span>
+                  <span className="guide-step-number" aria-hidden="true"><BwIcon name="bell" size={16} /></span>
                   <div style={{ flex: 1 }}>
                     <h3>{r.title}</h3>
                     <p>{fmt(r.due)}</p>
@@ -242,7 +243,7 @@ export default function RemindersPage() {
             <ul className="guide-steps" aria-label="Past reminders">
               {past.map((r) => (
                 <li key={r.id} className="guide-step guide-step-done">
-                  <span className="guide-step-number" aria-hidden="true">✓</span>
+                  <span className="guide-step-number" aria-hidden="true"><BwIcon name="check" size={16} /></span>
                   <div style={{ flex: 1 }}>
                     <h3>{r.title}</h3>
                     <p>{fmt(r.due)}</p>

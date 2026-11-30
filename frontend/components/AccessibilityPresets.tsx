@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 
 import { Settings, useSettings } from "@/lib/settings";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 /**
  * Shared preset engine for accessibility onboarding and the Control
@@ -14,7 +15,8 @@ import { Settings, useSettings } from "@/lib/settings";
 
 export interface Preset {
   id: string;
-  icon: string;
+  iconName: BwIconName;
+  icon?: string;
   label: string;
   description: string;
   patch: Partial<Settings>;
@@ -24,7 +26,7 @@ export interface Preset {
 export const A11Y_PRESETS: Preset[] = [
   {
     id: "see",
-    icon: "👁️",
+    iconName: "eye",
     label: "Text is hard to see",
     description: "Larger text, wider spacing, bigger buttons.",
     patch: { textSize: "large", letterSpacing: true, lineSpacing: true, bigTargets: true },
@@ -33,7 +35,7 @@ export const A11Y_PRESETS: Preset[] = [
   },
   {
     id: "hear",
-    icon: "👂",
+    iconName: "ear",
     label: "I prefer visual information",
     description: "Everything important appears as text and banners, never sound alone.",
     patch: {},
@@ -42,7 +44,7 @@ export const A11Y_PRESETS: Preset[] = [
   },
   {
     id: "touch",
-    icon: "🖐️",
+    iconName: "hand",
     label: "Touch is difficult",
     description: "Bigger buttons, more room between controls.",
     patch: { bigTargets: true, textSize: "large" },
@@ -50,7 +52,7 @@ export const A11Y_PRESETS: Preset[] = [
   },
   {
     id: "simple",
-    icon: "🧠",
+    iconName: "brain",
     label: "I prefer a simpler interface",
     description: "Larger text, bigger buttons, calmer layout.",
     patch: { simpleMode: true, textSize: "large", bigTargets: true },
@@ -58,7 +60,7 @@ export const A11Y_PRESETS: Preset[] = [
   },
   {
     id: "voice",
-    icon: "🗣️",
+    iconName: "voice",
     label: "I prefer voice",
     description: "Spoken menus and a read-aloud button on every page.",
     patch: { cloudVoice: true, readAloud: true, alertFeedback: true },
@@ -106,7 +108,7 @@ export default function AccessibilityPresets({ compact = false }: { compact?: bo
             aria-pressed={applied === preset.id}
           >
             <span className="preset-icon" aria-hidden="true">
-              {preset.icon}
+              <BwIcon name={preset.iconName} size={28} />
             </span>
             <span className="preset-label">{preset.label}</span>
             {!compact && <span className="preset-desc">{preset.description}</span>}
@@ -120,7 +122,7 @@ export default function AccessibilityPresets({ compact = false }: { compact?: bo
           }
         }}>
           <span className="preset-icon" aria-hidden="true">
-            ⚙️
+            <BwIcon name="settings" size={28} />
           </span>
           <span className="preset-label">Customize myself</span>
           {!compact && <span className="preset-desc">Open the full Accessibility Center</span>}

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { Settings, useSettings } from "@/lib/settings";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
+import { AgentExpression } from "@/components/agent/AgentExpression";
 
 /**
  * /welcome — the first-use journey (approved Phase 1 flow):
@@ -38,7 +40,8 @@ const LANGUAGES: Array<{
  *  existing settings only (nothing invented). */
 interface HelpCategory {
   id: string;
-  icon: string;
+  iconName: BwIconName;
+  icon?: string;
   label: string;
   description: string;
   patch: Partial<Settings>;
@@ -49,7 +52,7 @@ interface HelpCategory {
 const HELP_CATEGORIES: HelpCategory[] = [
   {
     id: "seeing",
-    icon: "👁️",
+    iconName: "eye",
     label: "Seeing & reading",
     description: "Larger text, stronger contrast, bigger buttons",
     patch: { textSize: "large", highContrast: true, bigTargets: true },
@@ -57,7 +60,7 @@ const HELP_CATEGORIES: HelpCategory[] = [
   },
   {
     id: "hearing",
-    icon: "👂",
+    iconName: "ear",
     label: "Hearing & understanding",
     description: "Visual equivalents for everything PFVB speaks",
     patch: {},
@@ -68,7 +71,7 @@ const HELP_CATEGORIES: HelpCategory[] = [
   },
   {
     id: "touch",
-    icon: "🖐️",
+    iconName: "hand",
     label: "Touch & movement",
     description: "Larger buttons, more room between controls",
     patch: { bigTargets: true },
@@ -76,7 +79,7 @@ const HELP_CATEGORIES: HelpCategory[] = [
   },
   {
     id: "speaking",
-    icon: "🗣️",
+    iconName: "voice",
     label: "Speaking & communication",
     description: "Natural Indian voices, voice-first where supported",
     patch: { cloudVoice: true, alertFeedback: true },
@@ -84,7 +87,7 @@ const HELP_CATEGORIES: HelpCategory[] = [
   },
   {
     id: "reading",
-    icon: "📖",
+    iconName: "document",
     label: "Reading & understanding",
     description: "Extra spacing, easier-to-read text",
     patch: { dyslexiaFont: true, lineSpacing: true, letterSpacing: true },
@@ -92,7 +95,7 @@ const HELP_CATEGORIES: HelpCategory[] = [
   },
   {
     id: "safety",
-    icon: "🛡️",
+    iconName: "shield",
     label: "Safety & emergency",
     description: "Confirmations before important actions",
     patch: { confirmMode: true },
@@ -100,7 +103,7 @@ const HELP_CATEGORIES: HelpCategory[] = [
   },
   {
     id: "standard",
-    icon: "✨",
+    iconName: "sparkles",
     label: "Standard experience",
     description: "Keep PFVB's default settings",
     patch: {},
@@ -292,7 +295,7 @@ export default function WelcomePage() {
                   onClick={() => toggleCategory(category.id)}
                 >
                   <span className="preset-icon" aria-hidden="true">
-                    {category.icon}
+                    <BwIcon name={category.iconName} size={28} />
                   </span>
                   <span className="preset-label">{category.label}</span>
                   <span className="preset-desc">{category.description}</span>
@@ -307,7 +310,7 @@ export default function WelcomePage() {
                 }
               >
                 <span className="preset-icon" aria-hidden="true">
-                  ✨
+                  <BwIcon name="sparkles" size={28} />
                 </span>
                 <span className="preset-label">Standard experience</span>
                 <span className="preset-desc">Keep the default settings</span>
@@ -320,7 +323,7 @@ export default function WelcomePage() {
           <>
             <ul className="welcome-recommendations" aria-label="Recommended settings">
               {recommendationLines().map((line) => (
-                <li key={line}>✓ {line}</li>
+                <li key={line}><BwIcon name="check" size={14} style={{ marginRight: 6 }} />{line}</li>
               ))}
             </ul>
             <div className="cta-row">
@@ -365,7 +368,7 @@ export default function WelcomePage() {
                 onClick={() => setDoraChoice("voice")}
               >
                 <span className="preset-icon" aria-hidden="true">
-                  🎙️
+                  <BwIcon name="mic" size={28} />
                 </span>
                 <span className="preset-label">Voice first</span>
                 <span className="preset-desc">
@@ -379,7 +382,7 @@ export default function WelcomePage() {
                 onClick={() => setDoraChoice("type")}
               >
                 <span className="preset-icon" aria-hidden="true">
-                  ⌨️
+                  <BwIcon name="keyboard" size={28} />
                 </span>
                 <span className="preset-label">Type first</span>
                 <span className="preset-desc">Type to Dora — buttons stay one tap away</span>
@@ -391,7 +394,7 @@ export default function WelcomePage() {
                 onClick={() => setDoraChoice("visual")}
               >
                 <span className="preset-icon" aria-hidden="true">
-                  👁️
+                  <BwIcon name="eye" size={28} />
                 </span>
                 <span className="preset-label">Visual first</span>
                 <span className="preset-desc">
@@ -405,7 +408,7 @@ export default function WelcomePage() {
                 onClick={() => setDoraChoice("keyboard")}
               >
                 <span className="preset-icon" aria-hidden="true">
-                  🔘
+                  <BwIcon name="sliders" size={28} />
                 </span>
                 <span className="preset-label">Accessible controls</span>
                 <span className="preset-desc">
@@ -415,9 +418,21 @@ export default function WelcomePage() {
             </div>
             {/* Short Dora orientation — what it can do and how to steer it. */}
             <div className="welcome-orientation" aria-label="How Dora works">
-              <h2 style={{ fontSize: "1.05rem", margin: "1rem 0 0.35rem" }}>
-                Meet Dora
-              </h2>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "1rem 0 0.5rem" }}>
+                <AgentExpression
+                  state={doraChoice === "voice" ? "speaking" : doraChoice === "type" ? "listening" : "helping"}
+                  size={44}
+                  variant="avatar"
+                  animated
+                />
+                <h2 style={{ fontSize: "1.05rem", margin: 0 }}>Meet Dora</h2>
+              </div>
+
+
+
+
+
+
               <ul className="welcome-recommendations">
                 <li>Dora opens the right PFVB tool — navigation, documents, complaints, and more.</li>
                 <li>Voice is optional: type or use buttons any time.</li>

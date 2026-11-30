@@ -8,6 +8,7 @@ import AccessibilityOnboarding from "@/components/AccessibilityOnboarding";
 import SiteHeader from "@/components/SiteHeader";
 import VoiceWelcome from "@/components/VoiceWelcome";
 import { isFirstLaunch, ONBOARDING_FLAG } from "@/lib/firstLaunch";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 // Dora's chat panel carries speech + AI code — lazy-load it so the home
 // page never pays that cost until Dora is actually opened (rule 19).
@@ -26,40 +27,40 @@ const DoraChat = dynamic(() => import("@/components/dora/DoraChat"), {
 const CATEGORIES = [
   {
     id: "navigate",
-    icon: "🧭",
+    iconName: "compass" as BwIconName,
     title: "Navigate",
     description: "Walk safely, plan a journey, weather, transport.",
   },
   {
     id: "read",
-    icon: "📄",
+    iconName: "document" as BwIconName,
     title: "Read & understand",
     description: "Documents, simplify text, read money.",
   },
   {
     id: "civic",
-    icon: "🏛️",
+    iconName: "building" as BwIconName,
     title: "Civic services",
     description: "Complaints, portal guides, jobs.",
   },
   {
     id: "communicate",
-    icon: "💬",
+    iconName: "message" as BwIconName,
     title: "Communicate",
     description: "Live captions and sound alerts.",
   },
   {
     id: "assist",
-    icon: "🧰",
+    iconName: "hand" as BwIconName,
     title: "Assist",
     description: "Ask anything, reminders, access mode.",
   },
 ];
 
 const QUICK_ACTIONS = [
-  { href: "/navigate", icon: "🧭", label: "Navigate", description: "Point the camera ahead — PFVB speaks the path." },
-  { href: "/ask", icon: "💬", label: "Ask", description: "Questions about government services, answered simply." },
-  { href: "/grievance", icon: "📄", label: "Grievance", description: "File a formal complaint by speaking." },
+  { href: "/navigate", iconName: "compass" as BwIconName, label: "Navigate", description: "Point the camera ahead — PFVB speaks the path." },
+  { href: "/ask", iconName: "message" as BwIconName, label: "Ask", description: "Questions about government services, answered simply." },
+  { href: "/grievance", iconName: "gavel" as BwIconName, label: "Grievance", description: "File a formal complaint by speaking." },
 ];
 
 export default function HomePage() {
@@ -112,7 +113,7 @@ export default function HomePage() {
           {QUICK_ACTIONS.map((action) => (
             <Link key={action.href} href={action.href} className="quick-card" data-pfvb-control={action.href.replace("/", "")}>
               <span className="quick-icon" aria-hidden="true">
-                {action.icon}
+                <BwIcon name={action.iconName} size={28} />
               </span>
               <span className="quick-label">{action.label}</span>
               <span className="quick-desc">{action.description}</span>
@@ -121,7 +122,7 @@ export default function HomePage() {
           {/* Safety is deliberately its own high-visibility card. */}
           <Link href="/sos" className="quick-card quick-card-sos" data-pfvb-control="sos">
             <span className="quick-icon" aria-hidden="true">
-              🆘
+              <BwIcon name="sos" size={28} />
             </span>
             <span className="quick-label">SOS</span>
             <span className="quick-desc">Emergency help, your contacts.</span>
@@ -142,7 +143,7 @@ export default function HomePage() {
               className="feature-card category-card"
             >
               <span className="category-icon" aria-hidden="true">
-                {category.icon}
+                <BwIcon name={category.iconName} size={30} />
               </span>
               <h3>{category.title}</h3>
               <p>{category.description}</p>

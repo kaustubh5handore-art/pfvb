@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression, type AgentExpressionState } from "@/components/agent/AgentExpression";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -34,6 +36,17 @@ export default function AskPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transcript]);
 
+  const askExpressionState: AgentExpressionState =
+    apiError || error
+      ? "error"
+      : listening
+        ? "listening"
+        : loading
+          ? "thinking"
+          : answer
+            ? "explaining"
+            : "idle";
+
   return (
     <main>
       <header className="navigate-header">
@@ -44,6 +57,9 @@ export default function AskPage() {
       </header>
 
       <div className="vb-panel">
+        <div style={{ display: "flex", justifyContent: "center", margin: "0.5rem 0 1rem" }}>
+          <AgentExpression state={askExpressionState} size={52} animated />
+        </div>
         <p className="vb-hint">
           Press the button and speak your question about a government process out loud.
         </p>
@@ -59,7 +75,15 @@ export default function AskPage() {
             listening ? stop() : start();
           }}
         >
-          {listening ? "● Listening… tap to stop" : "🎙 Tap to speak"}
+          {listening ? (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="stop" size={18} style={{ marginRight: 8 }} /> Listening… tap to stop
+            </span>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+              <BwIcon name="mic" size={18} style={{ marginRight: 8 }} /> Tap to speak
+            </span>
+          )}
         </button>
         {!supported && <p className="vb-hint">Voice input needs Chrome or Edge on this device.</p>}
         {error && <p className="vb-hint">{error}</p>}
@@ -71,7 +95,10 @@ export default function AskPage() {
             className={`vb-answer-box ${answer.risk_flag !== "low" ? "vb-warn" : ""}`}
             aria-live="polite"
           >
-            {answer.answer}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+              <AgentExpression state={answer.risk_flag !== "low" ? "warning" : "explaining"} size={32} animated={false} style={{ marginTop: 2 }} />
+              <div style={{ flex: 1 }}>{answer.answer}</div>
+            </div>
           </div>
         )}
       </div>

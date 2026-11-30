@@ -472,10 +472,49 @@ and pull request. It has two jobs:
 The workflow uses `contents: read` permissions and contains no deployment
 or publishing steps.
 
-### Docker alternative
+### Docker Compose (Full Stack Startup)
+
+You can launch the complete, production-grade PFVB stack (Frontend, Backend, and Redis) with a single command:
 
 ```bash
+# Optional: copy sample environment variables (safe defaults are built-in)
+cp .env.example .env
+
+# Build and start all services
 docker compose up --build
+```
+
+**Services launched:**
+- **Frontend (Next.js 14 Web App):** [http://localhost:3000](http://localhost:3000)
+- **Backend API (FastAPI + Uvicorn):** [http://localhost:8000](http://localhost:8000) (Interactive Swagger docs: [http://localhost:8000/docs](http://localhost:8000/docs))
+- **Redis (In-memory cache & rate limiter):** `localhost:6379`
+
+> **Zero-Secret Startup Guarantee:** The application starts gracefully even without secret API keys. If `GEMINI_API_KEY` or `SARVAM_API_KEY` are not provided, PFVB automatically activates its local fallback engines (on-device motion pre-alerting, Web Speech API Indic TTS, and local storage state), allowing full local UI evaluation and gaze testing.
+
+---
+
+## Testing & Verification
+
+PFVB has extensive automated test coverage across both frontend and backend pipelines.
+
+### Frontend Test Suite (776 tests across 40 files)
+```bash
+cd frontend
+# Run full Vitest suite
+npm test
+# Or run focused gaze and accessibility tests
+npx vitest run tests/gaze-onnx-contract.test.ts tests/gaze-blink-and-pipeline.test.ts tests/gaze-panel.test.tsx
+# Verify Next.js production build (29 prerendered static routes)
+npm run build
+```
+
+### Backend Test Suite (150 tests across 16 test files)
+```bash
+cd backend
+# Activate virtual environment
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+# Run pytest with async and security assertions
+pytest -v
 ```
 
 ---
@@ -570,6 +609,17 @@ Clearly labelled "DEMO" so it is never mistaken for live analysis.
 
 ---
 
+## Future Roadmap (v3.5 – v4.0)
+
+| Version | Focus Area | Planned Features |
+|---|---|---|
+| **v3.5** | Wearable BLE Trigger | Lightweight physical BLE ring button to trigger instant obstacle descriptions hands-free without touching the phone. |
+| **v3.6** | Edge Vision Quantization | On-device quantized MobileNet / YOLO11n running in WebGPU for 100% offline obstacle segmentation. |
+| **v3.8** | CPGRAMS Direct Filing | Automated citizen grievance ticket submission via direct government API integration with DigiLocker document sync. |
+| **v4.0** | Haptic Vest Protocol | Open hardware protocol to send directional vibration pulses to wearable haptic sleeves and belts for DeafBlind outdoor mobility. |
+
+---
+
 ## Troubleshooting
 
 Every real error hit getting this running locally (Python 3.14 wheel
@@ -583,6 +633,10 @@ See [AI_DECLARATION.md](AI_DECLARATION.md) for what was built with AI assistance
 and what was manually verified — including an addendum on the VoiceBridge
 merge and what still needs live verification.
 
-## Team / Track
+## Hackathon Submission & Deliverables
 
-Accessible India — CodeMyFYP Hack26.
+- **Hackathon:** Scaler × Wispr Flow Hackathon (Round 2)
+- **Theme:** Accessible India & Multimodal Assistive AI
+- **Executive Pitch Deck (PDF):** [PFVB_Pitch_Deck_Final.pdf](PFVB_Pitch_Deck_Final.pdf)
+- **Demo Video (YouTube):** `<YOUTUBE_URL_PENDING_OWNER_UPLOAD>` (hosted externally on YouTube; video recordings are excluded from Git)
+- **Zero-Hardware Testbed:** Next.js PWA running on standard budget mobile and desktop browsers

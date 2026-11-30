@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression, type AgentExpressionState } from "@/components/agent/AgentExpression";
 import { useRouter } from "next/navigation";
 
 import { ACCESS_MENU } from "@/lib/accessMenu";
@@ -45,6 +47,7 @@ function sessionVerified(): boolean {
 
 export default function AccessPage() {
   const router = useRouter();
+  const [mounted, setMounted] = useState(false);
   const [language, setLanguage] = useState<"hindi" | "english">("hindi");
   const [enrolled, setEnrolled] = useState(false);
   const [verified, setVerified] = useState(false);
@@ -58,6 +61,7 @@ export default function AccessPage() {
   const [cameraMode, setCameraMode] = useState<"off" | "enroll" | "verify">("off");
 
   useEffect(() => {
+    setMounted(true);
     setEnrolled(!!ownerPhoto());
     setVerified(sessionVerified());
   }, []);
@@ -156,6 +160,17 @@ export default function AccessPage() {
     [router]
   );
 
+  const assistantExpressionState: AgentExpressionState =
+    !mounted || !sttSupported
+      ? "error"
+      : !verified
+        ? "privacy"
+        : voiceOn && listening
+          ? "listening"
+          : voiceOn
+            ? "speaking"
+            : "idle";
+
   return (
     <main>
       <header className="navigate-header">
@@ -197,18 +212,18 @@ export default function AccessPage() {
 
           {cameraMode === "off" && (
             <div className="guide-step-actions">
-              {!enrolled ? (
+              {!mounted || !enrolled ? (
                 <button type="button" className="btn-primary" onClick={() => openCamera("enroll")}>
-                  📷 Enroll my face (once)
+                  <BwIcon name="camera" size={16} style={{ marginRight: 6 }} /> Enroll my face (once)
                 </button>
               ) : !verified ? (
                 <button type="button" className="btn-primary" onClick={() => openCamera("verify")}>
-                  🔓 Verify my face to unlock voice
+                  <BwIcon name="unlock" size={16} style={{ marginRight: 6 }} /> Verify my face to unlock voice
                 </button>
               ) : (
-                <span className="vb-hint">✅ Owner verified this session.</span>
+                <span className="vb-hint"><BwIcon name="check" size={16} style={{ marginRight: 6 }} /> Owner verified this session.</span>
               )}
-              {enrolled && (
+              {mounted && enrolled && (
                 <button
                   type="button"
                   className="btn-secondary"
@@ -246,35 +261,53 @@ export default function AccessPage() {
 
         {/* ---- Voice assistant ---- */}
         <section aria-label="Voice assistant" className="guide-screen-section">
-          <h3>Voice assistant</h3>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: "0.5rem" }}>
+            <AgentExpression state={assistantExpressionState} size={36} animated />
+            <h3 style={{ margin: 0 }}>Voice assistant</h3>
+          </div>
           <button
             type="button"
             className="access-start"
-            disabled={!verified || !sttSupported}
+            disabled={!mounted || !verified || !sttSupported}
             onClick={() => {
               vibrate("menuTick");
               setVoiceOn((v) => !v);
             }}
           >
-            {voiceOn ? "⏹ Stop assistant" : "🔊 Start assistant"}
+            {voiceOn ? (
+              <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                <BwIcon name="stop" size={20} style={{ marginRight: 8 }} /> Stop assistant
+              </span>
+            ) : (
+              <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                <BwIcon name="volume" size={20} style={{ marginRight: 8 }} /> Start assistant
+              </span>
+            )}
           </button>
-          {!verified && (
+          {(!mounted || !verified) && (
             <p className="vb-hint">Verify your face above to enable voice control.</p>
           )}
-          {!sttSupported && (
+          {mounted && !sttSupported && (
             <p className="vb-hint">Voice input needs Chrome or Edge. The buttons below work everywhere.</p>
           )}
           {voiceOn && (
             <>
               <p className="vb-hint" aria-live="polite">
-                {listening ? '🎤 Listening — say a destination, "repeat", or "stop".' : "Speaking…"}
+                {listening ? (
+                  <span>
+                    <BwIcon name="mic" size={14} style={{ marginRight: 6 }} />
+                    Listening — say a destination, &quot;repeat&quot;, or &quot;stop&quot;.
+                  </span>
+                ) : (
+                  "Speaking…"
+                )}
                 {lastMatch ? ` Last match: ${lastMatch}.` : ""}
               </p>
               <p className="vb-hint hud-meta" style={{ fontSize: "0.8em", opacity: 0.7 }}>
                 Raw transcript: &quot;{lastHeard || "—"}&quot;
               </p>
               <button type="button" className="btn-secondary" onClick={announceMenu}>
-                🔁 Say the menu again
+                <BwIcon name="repeat" size={16} style={{ marginRight: 6 }} /> Say the menu again
               </button>
             </>
           )}
@@ -309,7 +342,7 @@ export default function AccessPage() {
           <ul className="guide-steps">
             {HAPTIC_LEGEND.map((h) => (
               <li key={h.pattern} className="guide-step">
-                <span className="guide-step-number" aria-hidden="true">📳</span>
+                <span className="guide-step-number" aria-hidden="true"><BwIcon name="vibrate" size={18} /></span>
                 <div>
                   <h3 style={{ textTransform: "capitalize" }}>{h.pattern}</h3>
                   <p>{h.meaning}</p>

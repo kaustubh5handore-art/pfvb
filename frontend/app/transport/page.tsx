@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 import { vibrate } from "@/lib/haptics";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -20,7 +21,8 @@ import { useVoiceOutput } from "@/hooks/useVoiceOutput";
 
 interface TransportCard {
   id: string;
-  emoji: string;
+  iconName: BwIconName;
+  emoji?: string;
   title: string;
   speak: string;
   link: string;
@@ -31,7 +33,7 @@ interface TransportCard {
 const CARDS: TransportCard[] = [
   {
     id: "train",
-    emoji: "🚆",
+    iconName: "train",
     title: "Train — IRCTC",
     speak:
       "Indian Railways. Divyangjan quota seats and concessions are available. I will open the IRCTC website for you.",
@@ -46,7 +48,7 @@ const CARDS: TransportCard[] = [
   },
   {
     id: "bus",
-    emoji: "🚌",
+    iconName: "bus",
     title: "Bus — state corporations",
     speak:
       "Buses. Every state runs its own online booking. I will open a search for your state bus corporation.",
@@ -60,7 +62,7 @@ const CARDS: TransportCard[] = [
   },
   {
     id: "cab",
-    emoji: "🚕",
+    iconName: "taxi",
     title: "Cab — Uber / Ola",
     speak:
       "Cabs. I will open Uber or Ola with your current location as the pickup point. Choose your drop and confirm there.",
@@ -75,7 +77,7 @@ const CARDS: TransportCard[] = [
   },
   {
     id: "metro",
-    emoji: "🚇",
+    iconName: "metro",
     title: "Metro & local transit",
     speak:
       "Metro and local transit. Stations have lifts, tactile paths, and staff assistance. I will open the transit map.",
@@ -150,7 +152,7 @@ export default function TransportPage() {
                 aria-expanded={openCard === card.id}
                 aria-label={`${card.title}. ${card.speak}`}
               >
-                <span className="transport-emoji" aria-hidden="true">{card.emoji}</span>
+                <span className="transport-emoji" aria-hidden="true"><BwIcon name={card.iconName} size={28} /></span>
                 <h3>{card.title}</h3>
                 <p>{card.speak}</p>
               </button>

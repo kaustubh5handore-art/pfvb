@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSettings } from "@/lib/settings";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 /**
  * Floating read-aloud control (Accessibility Center optional feature).
@@ -91,7 +92,15 @@ export default function ReadAloudWidget() {
         aria-label={speaking ? "Stop reading aloud" : "Read this page aloud"}
         title={speaking ? "Stop reading (Esc)" : "Read this page aloud"}
       >
-        {speaking ? "■ Stop" : "🔊 Read aloud"}
+        {speaking ? (
+          <span style={{ display: "inline-flex", alignItems: "center" }}>
+            <BwIcon name="stop" size={16} style={{ marginRight: 6 }} /> Stop
+          </span>
+        ) : (
+          <span style={{ display: "inline-flex", alignItems: "center" }}>
+            <BwIcon name="volume" size={16} style={{ marginRight: 6 }} /> Read aloud
+          </span>
+        )}
       </button>
       <span className="visually-hidden" role="status">
         {announcement}

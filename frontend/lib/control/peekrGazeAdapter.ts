@@ -63,6 +63,7 @@ import {
   type FacePositionEvaluator,
 } from "./facePositioning";
 import type { GuidanceEvent } from "./gazeVoiceGuidance";
+import { BlinkDetector, type BlinkClickEvent } from "./blinkDetector";
 
 const FACE_MESH_SCRIPT_URL =
   process.env.NEXT_PUBLIC_FACE_MESH_SCRIPT_URL ??
@@ -173,8 +174,8 @@ const RESIDUAL_FAIL_RATIO = 0.15;
  * frames contain no transition period).
  */
 const CALIBRATION_SETTLE_MS_DEFAULT = 1000;
-/** Phase 16.2/T6: minimum spacing between gazePoint diagnostic emissions. */
-const GAZE_POINT_EMIT_MS = 150;
+/** Phase 16.2/T6: minimum spacing between gazePoint diagnostic emissions (30ms ≈ 33Hz for responsive continuous cursor movement). */
+const GAZE_POINT_EMIT_MS = 30;
 
 /** Honest, accessible message when the camera track dies mid-run (Phase 8). */
 const CAMERA_LOST_MESSAGE =
@@ -202,7 +203,7 @@ export type PeekrGazeState =
 export interface SlowCalibrationOptions {
   /** Gate calibration start on a continuous face-ready period (default: true). */
   faceStage?: boolean;
-  /** Continuous face-ready duration before targets start (default 1500ms). */
+  /** Continuous face-ready duration before targets start (default 1000ms: ~0.8-1.2s range). */
   faceStableMs?: number;
   /** No face signal at all within this window → proceed with the generic
    *  instruction only (no directional claims; positioning unreliable).
@@ -313,9 +314,16 @@ export interface PeekrCalibrationDiagnostics {
      *  separate `independentValidated`/`independentValidation` fields
      *  (Phase 17.5); absent in legacy bundles predating the field. */
     heldOut?: { meanPx: number; maxPx: number } | null;
+    modelType?: "separable" | "affine";
+    gains?: { x: number; y: number };
+    crossAxis?: { xFromY: number; yFromX: number };
+    conditioning?: "well-conditioned" | "ill-conditioned" | "degenerate";
+    conditionNumber?: number;
+    outOfViewportCount?: number;
   } | null;
   /** null = no fit attempted; true = discarded as unusable; false = accepted. */
   rejected: boolean | null;
+  rejectionReason?: string | null;
   /** Phase 17.2: alignment-verification outcome — null = not verified
    *  (fit pending/rejected, or the legacy flow that never verifies),
    *  true = every validation target genuinely verified against the screen,
@@ -385,6 +393,8 @@ export interface PeekrGazeStatus {
     progress: number;
     phase?: "settling" | "collecting";
     stage?: "positioning" | "collecting" | "fitting" | "validating" | "independent-validating";
+    setupStep?: number;
+    setupStepLabel?: string;
     /** Phase 17.1/T5: validation progress for the current validation target
      *  (consecutive on-target hits so far / required). */
     validationHits?: number;
@@ -456,11 +466,31 @@ export interface PeekrGazeDiagnostics {
 
 export interface PeekrPipelineDiagnostics {
   cameraActive: boolean;
+  cameraFramesReceived?: number;
   faceMeshFrames: number;
   faceDetectedFrames: number;
   faceCondition: string;
   faceStabilityMs: number;
   confidence: number;
+  faceDetected?: boolean;
+  eyeLandmarksDetected?: boolean;
+  inferenceRequests?: number;
+  inferenceResponses?: number;
+  inferenceSuccesses?: number;
+  inferenceErrors?: number;
+  validGazeOutputs?: number;
+  invalidGazeOutputs?: number;
+  gazeCallbacksEmitted?: number;
+  cursorUpdatesCount?: number;
+  blinkEventsCount?: number;
+  blinkClicksCount?: number;
+  rejectedNaturalBlinksCount?: number;
+  targetStepTimeMs?: number;
+  gazeCoordsProduced?: boolean;
+  calibratedCoordsProduced?: boolean;
+  cursorRendered?: boolean;
+  cursorMovementUpdated?: boolean;
+  workerError?: string;
 }
 
 interface PeekrCoreLike {
@@ -494,7 +524,11 @@ interface PeekrCalibrationMathLike {
     rawY: number,
     distToScreen: number,
     xIntercept: number,
-    yIntercept: number
+    yIntercept: number,
+    affine?: {
+      weightsX: [number, number, number];
+      weightsY: [number, number, number];
+    }
   ) => number[];
 }
 
@@ -626,7 +660,7 @@ export interface PeekrGazeController {
   getDiagnostics: () => PeekrGazeDiagnostics;
 }
 
-interface FitParams {
+export interface FitParams {
   distToScreen: number;
   xIntercept: number;
   yIntercept: number;
@@ -653,6 +687,16 @@ interface FitParams {
    * non-finite.
    */
   heldOut: { meanPx: number; maxPx: number } | null;
+  modelType: "separable" | "affine";
+  affine?: {
+    weightsX: [number, number, number];
+    weightsY: [number, number, number];
+  };
+  gains?: { x: number; y: number };
+  crossAxis?: { xFromY: number; yFromX: number };
+  conditioning?: "well-conditioned" | "ill-conditioned" | "degenerate";
+  conditionNumber?: number;
+  outOfViewportCount?: number;
 }
 
 interface CornerSample {
@@ -683,6 +727,209 @@ export function screenPxToViewportPx(
     sw > 0 ? px[0] * (viewport.width / sw) : px[0],
     sh > 0 ? px[1] * (viewport.height / sh) : px[1],
   ];
+}
+
+/**
+ * Predicts mapped viewport coordinates (px) from raw gaze coords using the chosen
+ * calibration fit (separable or affine) through the real moveCalibratedDot mapping.
+ */
+export function predictMappedViewportPx(
+  raw: readonly [number, number],
+  f: FitParams,
+  calMath: PeekrCalibrationMathLike,
+  viewport: { width: number; height: number }
+): [number, number] {
+  const px = calMath.moveCalibratedDot(
+    raw[0],
+    raw[1],
+    f.distToScreen,
+    f.xIntercept,
+    f.yIntercept,
+    f.affine
+  );
+  return screenPxToViewportPx(px ?? [], viewport);
+}
+
+function solve3x3(A: number[][], b: number[]): [number, number, number] | null {
+  const M: number[][] = [
+    [A[0][0], A[0][1], A[0][2], b[0]],
+    [A[1][0], A[1][1], A[1][2], b[1]],
+    [A[2][0], A[2][1], A[2][2], b[2]],
+  ];
+  for (let c = 0; c < 3; c++) {
+    let mr = c;
+    let mv = Math.abs(M[c][c]);
+    for (let r = c + 1; r < 3; r++) {
+      const v = Math.abs(M[r][c]);
+      if (v > mv) {
+        mv = v;
+        mr = r;
+      }
+    }
+    if (mv < 1e-12) return null;
+    if (mr !== c) {
+      const t = M[c];
+      M[c] = M[mr];
+      M[mr] = t;
+    }
+    const pivot = M[c][c];
+    for (let r = c + 1; r < 3; r++) {
+      const f = M[r][c] / pivot;
+      for (let j = c; j <= 3; j++) {
+        M[r][j] -= f * M[c][j];
+      }
+    }
+  }
+  const x: [number, number, number] = [0, 0, 0];
+  for (let i = 2; i >= 0; i--) {
+    let sum = M[i][3];
+    for (let j = i + 1; j < 3; j++) {
+      sum -= M[i][j] * x[j];
+    }
+    if (Math.abs(M[i][i]) < 1e-12) return null;
+    x[i] = sum / M[i][i];
+  }
+  return x;
+}
+
+function estimateConditionNumber3x3(A: number[][]): { condNum: number; conditioning: "well-conditioned" | "ill-conditioned" | "degenerate" } {
+  const norm1 = Math.max(
+    Math.abs(A[0][0]) + Math.abs(A[1][0]) + Math.abs(A[2][0]),
+    Math.abs(A[0][1]) + Math.abs(A[1][1]) + Math.abs(A[2][1]),
+    Math.abs(A[0][2]) + Math.abs(A[1][2]) + Math.abs(A[2][2])
+  );
+  const det =
+    A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) -
+    A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) +
+    A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+
+  if (Math.abs(det) < 1e-12 || !Number.isFinite(det)) {
+    return { condNum: Infinity, conditioning: "degenerate" };
+  }
+
+  const C00 = A[1][1] * A[2][2] - A[1][2] * A[2][1];
+  const C01 = -(A[1][0] * A[2][2] - A[1][2] * A[2][0]);
+  const C02 = A[1][0] * A[2][1] - A[1][1] * A[2][0];
+  const C10 = -(A[0][1] * A[2][2] - A[0][2] * A[2][1]);
+  const C11 = A[0][0] * A[2][2] - A[0][2] * A[2][0];
+  const C12 = -(A[0][0] * A[2][1] - A[0][1] * A[2][0]);
+  const C20 = A[0][1] * A[1][2] - A[0][2] * A[1][1];
+  const C21 = -(A[0][0] * A[1][2] - A[0][2] * A[1][0]);
+  const C22 = A[0][0] * A[1][1] - A[0][1] * A[1][0];
+
+  const invNorm1 =
+    (1 / Math.abs(det)) *
+    Math.max(
+      Math.abs(C00) + Math.abs(C01) + Math.abs(C02),
+      Math.abs(C10) + Math.abs(C11) + Math.abs(C12),
+      Math.abs(C20) + Math.abs(C21) + Math.abs(C22)
+    );
+
+  const condNum = norm1 * invNorm1;
+  if (!Number.isFinite(condNum) || condNum > 1e4) {
+    return { condNum: Number.isFinite(condNum) ? condNum : Infinity, conditioning: "ill-conditioned" };
+  }
+  return { condNum, conditioning: "well-conditioned" };
+}
+
+interface AffineSolveResult {
+  weightsX: [number, number, number];
+  weightsY: [number, number, number];
+  gains: { x: number; y: number };
+  crossAxis: { xFromY: number; yFromX: number };
+  conditioning: "well-conditioned" | "ill-conditioned" | "degenerate";
+  conditionNumber: number;
+}
+
+function solveAffineModel(
+  pts: readonly CornerSample[],
+  lamMain = 1e-4,
+  lamCross = 1e-2
+): AffineSolveResult | null {
+  const N = pts.length;
+  if (N < 3) return null;
+
+  let minU = Infinity, maxU = -Infinity;
+  let minV = Infinity, maxV = -Infinity;
+  let s_u2 = 0, s_uv = 0, s_u = 0, s_v2 = 0, s_v = 0;
+  let s_utx = 0, s_vtx = 0, s_tx = 0;
+  let s_uty = 0, s_vty = 0, s_ty = 0;
+
+  for (const { raw, target } of pts) {
+    const u = raw[0] - 0.5;
+    const v = raw[1] - 0.5;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+
+    s_u2 += u * u;
+    s_uv += u * v;
+    s_u += u;
+    s_v2 += v * v;
+    s_v += v;
+    s_utx += u * target.x;
+    s_vtx += v * target.x;
+    s_tx += target.x;
+    s_uty += u * target.y;
+    s_vty += v * target.y;
+    s_ty += target.y;
+  }
+
+  // Degenerate spread check: if spread in either dimension is < 0.01, cannot fit 2D plane
+  if (maxU - minU < 0.01 || maxV - minV < 0.01) {
+    return {
+      weightsX: [0, 0, 0.5],
+      weightsY: [0, 0, 0.5],
+      gains: { x: 0, y: 0 },
+      crossAxis: { xFromY: 0, yFromX: 0 },
+      conditioning: "degenerate",
+      conditionNumber: Infinity,
+    };
+  }
+
+  const Ax = [
+    [s_u2 + lamMain, s_uv, s_u],
+    [s_uv, s_v2 + lamCross, s_v],
+    [s_u, s_v, N],
+  ];
+  const bx = [s_utx, s_vtx, s_tx];
+  const wx = solve3x3(Ax, bx);
+
+  const Ay = [
+    [s_u2 + lamCross, s_uv, s_u],
+    [s_uv, s_v2 + lamMain, s_v],
+    [s_u, s_v, N],
+  ];
+  const by = [s_uty, s_vty, s_ty];
+  const wy = solve3x3(Ay, by);
+
+  if (!wx || !wy) return null;
+
+  const condX = estimateConditionNumber3x3(Ax);
+  const condY = estimateConditionNumber3x3(Ay);
+  const maxCond = Math.max(condX.condNum, condY.condNum);
+  const conditioning =
+    condX.conditioning === "degenerate" || condY.conditioning === "degenerate"
+      ? "degenerate"
+      : condX.conditioning === "ill-conditioned" || condY.conditioning === "ill-conditioned"
+        ? "ill-conditioned"
+        : "well-conditioned";
+
+  return {
+    weightsX: wx,
+    weightsY: wy,
+    gains: {
+      x: Number(wx[0].toFixed(3)),
+      y: Number(wy[1].toFixed(3)),
+    },
+    crossAxis: {
+      xFromY: Number(wx[1].toFixed(3)),
+      yFromX: Number(wy[0].toFixed(3)),
+    },
+    conditioning,
+    conditionNumber: Number(maxCond.toFixed(1)),
+  };
 }
 
 /** Phase 16.3/T3: median of a small sample (≤30 values — per-point raws). */
@@ -747,6 +994,12 @@ export function fitCalibration(
       yIntercept: 0,
       residualPx: Infinity,
       heldOut: null,
+      modelType: "separable",
+      gains: { x: -4.5, y: 5.833 },
+      crossAxis: { xFromY: 0, yFromX: 0 },
+      conditioning: "degenerate",
+      conditionNumber: Infinity,
+      outOfViewportCount: 0,
     };
   }
 
@@ -869,9 +1122,9 @@ export function fitCalibration(
 
   const solved = solveFit(samples);
 
-  // Live-path residual (viewport basis, via the real mapping — never the
-  // objective above): what the dwell path would actually miss by.
-  let residual = 0;
+  // Separable candidate evaluation
+  let sepResidual = 0;
+  let sepOffCount = 0;
   for (const { raw, target } of samples) {
     const px = calibrationMath.moveCalibratedDot(
       raw[0],
@@ -881,19 +1134,14 @@ export function fitCalibration(
       solved.yIntercept
     );
     const [vx, vy] = screenPxToViewportPx(px ?? [], viewport);
-    residual += Math.hypot(vx - target.x * viewport.width, vy - target.y * viewport.height);
+    sepResidual += Math.hypot(vx - target.x * viewport.width, vy - target.y * viewport.height);
+    if (!Number.isFinite(vx) || !Number.isFinite(vy) || vx < 0 || vx > viewport.width || vy < 0 || vy > viewport.height) {
+      sepOffCount++;
+    }
   }
 
-  // Phase 17.3/T4: leave-one-target-out held-out evaluation — every target
-  // is predicted from a fit on the OTHER samples, through the SAME live
-  // mapping path the residual above uses (viewport basis). This is the one
-  // number that said "no" on real hardware: the production model's
-  // ~205px training mean hid a ~268px held-out mean (both past the fail
-  // band), so the data could not support reliable navigation even before
-  // the off-viewport rejection fired. Diagnostics only — it never gates
-  // activation or acceptance (the fail band, the off-viewport invariant
-  // and the slow-flow verification remain the sole acceptance gates).
-  let heldOut: FitParams["heldOut"] = null;
+  let sepHeldOut: FitParams["heldOut"] = null;
+  let sepLotoOffCount = 0;
   if (samples.length >= 4) {
     let sum = 0;
     let max = 0;
@@ -920,16 +1168,147 @@ export function fitCalibration(
       }
       sum += r;
       if (r > max) max = r;
+      if (vx < 0 || vx > viewport.width || vy < 0 || vy > viewport.height) {
+        sepLotoOffCount++;
+      }
     }
-    heldOut = finite ? { meanPx: sum / samples.length, maxPx: max } : null;
+    sepHeldOut = finite ? { meanPx: sum / samples.length, maxPx: max } : null;
+  }
+
+  const { coef_x, coef_y } = calibrationMath.calculateCoefficients(solved.distToScreen);
+  const sepGains = { x: Number(coef_x.toFixed(3)), y: Number(coef_y.toFixed(3)) };
+
+  // 2D Affine candidate evaluation
+  let affineCandidate: FitParams | null = null;
+  if (samples.length >= 8 && calibrationMath.moveCalibratedDot.length >= 6) {
+    const aff = solveAffineModel(samples, 1e-4, 1e-2);
+    if (
+      aff &&
+      aff.conditioning === "well-conditioned" &&
+      aff.weightsX[0] < 0 && // Looking right -> rawX decreases -> gain negative
+      aff.weightsY[1] > 0 && // Looking down -> rawY increases -> gain positive
+      Math.abs(aff.weightsX[0]) >= 0.5 &&
+      Math.abs(aff.weightsX[0]) <= 30 &&
+      Math.abs(aff.weightsY[1]) >= 0.5 &&
+      Math.abs(aff.weightsY[1]) <= 30 &&
+      Math.abs(aff.weightsX[1]) < Math.abs(aff.weightsX[0]) &&
+      Math.abs(aff.weightsY[0]) < Math.abs(aff.weightsY[1])
+    ) {
+      let affResidual = 0;
+      let affOffCount = 0;
+      for (const { raw, target } of samples) {
+        const px = calibrationMath.moveCalibratedDot(
+          raw[0],
+          raw[1],
+          solved.distToScreen,
+          solved.xIntercept,
+          solved.yIntercept,
+          { weightsX: aff.weightsX, weightsY: aff.weightsY }
+        );
+        const [vx, vy] = screenPxToViewportPx(px ?? [], viewport);
+        affResidual += Math.hypot(vx - target.x * viewport.width, vy - target.y * viewport.height);
+        if (!Number.isFinite(vx) || !Number.isFinite(vy) || vx < 0 || vx > viewport.width || vy < 0 || vy > viewport.height) {
+          affOffCount++;
+        }
+      }
+
+      let affHeldOut: FitParams["heldOut"] = null;
+      let affLotoOffCount = 0;
+      let affFinite = true;
+      let affSum = 0;
+      let affMax = 0;
+
+      for (let i = 0; i < samples.length; i++) {
+        const foldPts = samples.filter((_, j) => j !== i);
+        const foldAff = solveAffineModel(foldPts, 1e-4, 1e-2);
+        if (!foldAff || foldAff.conditioning === "degenerate") {
+          affFinite = false;
+          break;
+        }
+        const held = samples[i];
+        const px = calibrationMath.moveCalibratedDot(
+          held.raw[0],
+          held.raw[1],
+          solved.distToScreen,
+          solved.xIntercept,
+          solved.yIntercept,
+          { weightsX: foldAff.weightsX, weightsY: foldAff.weightsY }
+        );
+        const [vx, vy] = screenPxToViewportPx(px ?? [], viewport);
+        const r = Math.hypot(
+          vx - held.target.x * viewport.width,
+          vy - held.target.y * viewport.height
+        );
+        if (!Number.isFinite(r)) {
+          affFinite = false;
+          break;
+        }
+        affSum += r;
+        if (r > affMax) affMax = r;
+        if (vx < 0 || vx > viewport.width || vy < 0 || vy > viewport.height) {
+          affLotoOffCount++;
+        }
+      }
+
+      if (affFinite) {
+        affHeldOut = { meanPx: affSum / samples.length, maxPx: affMax };
+        const diag = Math.hypot(viewport.width, viewport.height);
+        const failBand = diag * RESIDUAL_FAIL_RATIO;
+        const sepMean = sepResidual / samples.length;
+        const affMean = affResidual / samples.length;
+        const sepLotoMean = sepHeldOut ? sepHeldOut.meanPx : Infinity;
+        const affLotoMean = affHeldOut.meanPx;
+
+        const earnsReplacement =
+          affOffCount === 0 &&
+          affLotoOffCount === 0 &&
+          affMean <= sepMean &&
+          affLotoMean < sepLotoMean * 0.90 &&
+          affHeldOut.maxPx <= failBand;
+
+        if (earnsReplacement) {
+          const dx = -270 / aff.weightsX[0];
+          const dy = 350 / aff.weightsY[1];
+          const effDist = Math.max(5, Math.min(200, Math.round(0.5 * (dx + dy))));
+
+          affineCandidate = {
+            distToScreen: effDist,
+            xIntercept: aff.weightsX[2],
+            yIntercept: aff.weightsY[2],
+            residualPx: affMean,
+            heldOut: affHeldOut,
+            modelType: "affine",
+            affine: {
+              weightsX: aff.weightsX,
+              weightsY: aff.weightsY,
+            },
+            gains: aff.gains,
+            crossAxis: aff.crossAxis,
+            conditioning: aff.conditioning,
+            conditionNumber: aff.conditionNumber,
+            outOfViewportCount: affOffCount,
+          };
+        }
+      }
+    }
+  }
+
+  if (affineCandidate) {
+    return affineCandidate;
   }
 
   return {
     distToScreen: solved.distToScreen,
     xIntercept: solved.xIntercept,
     yIntercept: solved.yIntercept,
-    residualPx: residual / samples.length,
-    heldOut,
+    residualPx: sepResidual / samples.length,
+    heldOut: sepHeldOut,
+    modelType: "separable",
+    gains: sepGains,
+    crossAxis: { xFromY: 0, yFromX: 0 },
+    conditioning: "well-conditioned",
+    conditionNumber: 1.0,
+    outOfViewportCount: sepOffCount,
   };
 }
 
@@ -1061,6 +1440,13 @@ export function createPeekrGazeController(
     meanResidualPx: number | null;
     heldOut: { meanPx: number; maxPx: number } | null;
     rejected: boolean;
+    rejectionReason?: string | null;
+    modelType?: "separable" | "affine";
+    gains?: { x: number; y: number };
+    crossAxis?: { xFromY: number; yFromX: number };
+    conditioning?: "well-conditioned" | "ill-conditioned" | "degenerate";
+    conditionNumber?: number;
+    outOfViewportCount?: number;
   } | null = null;
   /** Phase 17.2: the ACCEPTED fit's verification outcome for the evidence
    *  bundle — null until validation concludes (pending while verifying,
@@ -1092,9 +1478,12 @@ export function createPeekrGazeController(
   const REQUIRED_LEAVE_FRAMES = 5;
   let isProgrammaticActivation = false;
 
+  const blinkDetector = new BlinkDetector();
+
   const onUserDirectInput = () => {
     if (isProgrammaticActivation) return;
-    // Physical mouse click or keyboard stroke cancels any in-progress gaze dwell
+    // Physical mouse click or keyboard stroke cancels any in-progress gaze dwell and resets blink detector
+    blinkDetector.reset();
     engine?.updateDwell(null, 0, Date.now());
   };
   // Phase 16.1: stage counters — always counted (cheap), surfaced opt-in.
@@ -1108,11 +1497,30 @@ export function createPeekrGazeController(
   let lastDiagnosticsAt = 0;
   const pipelineDiagnostics: PeekrPipelineDiagnostics = {
     cameraActive: false,
+    cameraFramesReceived: 0,
     faceMeshFrames: 0,
     faceDetectedFrames: 0,
-    faceCondition: "detecting",
+    faceCondition: "no-face",
     faceStabilityMs: 0,
     confidence: 0,
+    faceDetected: false,
+    eyeLandmarksDetected: false,
+    inferenceRequests: 0,
+    inferenceResponses: 0,
+    inferenceSuccesses: 0,
+    inferenceErrors: 0,
+    validGazeOutputs: 0,
+    invalidGazeOutputs: 0,
+    gazeCallbacksEmitted: 0,
+    cursorUpdatesCount: 0,
+    blinkEventsCount: 0,
+    blinkClicksCount: 0,
+    rejectedNaturalBlinksCount: 0,
+    targetStepTimeMs: 0,
+    gazeCoordsProduced: false,
+    calibratedCoordsProduced: false,
+    cursorRendered: false,
+    cursorMovementUpdated: false,
   };
 
   const resetDiagnostics = () => {
@@ -1122,11 +1530,32 @@ export function createPeekrGazeController(
     diagnostics.droppedInvalidCoord = 0;
     diagnostics.droppedSettle = 0;
     pipelineDiagnostics.cameraActive = false;
+    pipelineDiagnostics.cameraFramesReceived = 0;
     pipelineDiagnostics.faceMeshFrames = 0;
     pipelineDiagnostics.faceDetectedFrames = 0;
-    pipelineDiagnostics.faceCondition = "detecting";
+    pipelineDiagnostics.faceCondition = "no-face";
     pipelineDiagnostics.faceStabilityMs = 0;
     pipelineDiagnostics.confidence = 0;
+    pipelineDiagnostics.faceDetected = false;
+    pipelineDiagnostics.eyeLandmarksDetected = false;
+    pipelineDiagnostics.inferenceRequests = 0;
+    pipelineDiagnostics.inferenceResponses = 0;
+    pipelineDiagnostics.inferenceSuccesses = 0;
+    pipelineDiagnostics.inferenceErrors = 0;
+    pipelineDiagnostics.validGazeOutputs = 0;
+    pipelineDiagnostics.invalidGazeOutputs = 0;
+    pipelineDiagnostics.gazeCallbacksEmitted = 0;
+    pipelineDiagnostics.cursorUpdatesCount = 0;
+    pipelineDiagnostics.blinkEventsCount = 0;
+    pipelineDiagnostics.blinkClicksCount = 0;
+    pipelineDiagnostics.rejectedNaturalBlinksCount = 0;
+    pipelineDiagnostics.targetStepTimeMs = 0;
+    pipelineDiagnostics.workerError = undefined;
+    pipelineDiagnostics.gazeCoordsProduced = false;
+    pipelineDiagnostics.calibratedCoordsProduced = false;
+    pipelineDiagnostics.cursorRendered = false;
+    pipelineDiagnostics.cursorMovementUpdated = false;
+    blinkDetector.reset();
     lastDiagnosticsAt = 0;
   };
 
@@ -1138,7 +1567,7 @@ export function createPeekrGazeController(
     const v = sc.validation;
     slowCfg = {
       faceStage: sc.faceStage ?? true,
-      faceStableMs: sc.faceStableMs ?? 1500,
+      faceStableMs: sc.faceStableMs ?? 1000,
       faceSignalTimeoutMs: sc.faceSignalTimeoutMs ?? 8000,
       reactionMs: sc.reactionMs ?? 1500,
       minDisplayMs: sc.minDisplayMs ?? 3500,
@@ -1340,6 +1769,26 @@ export function createPeekrGazeController(
               ? 1
               : calibrationRawSamples.length / SAMPLES_PER_POINT,
       phase: settleMs() > 0 && Date.now() < calibrationSettleUntil ? ("settling" as const) : ("collecting" as const),
+      setupStep: (() => {
+        if (calStage === "positioning") {
+          const cond = pipelineDiagnostics.faceCondition;
+          if (!cond || cond === "no-face") return 1;
+          if (cond === "face-centered") return 3;
+          if (cond === "face-ready") return faceReadySince > 0 && Date.now() - faceReadySince >= (slowCfg?.faceStableMs ?? 1000) ? 5 : 4;
+          return 2;
+        }
+        return 6;
+      })(),
+      setupStepLabel: (() => {
+        if (calStage === "positioning") {
+          const cond = pipelineDiagnostics.faceCondition;
+          if (!cond || cond === "no-face") return "1. Detecting face...";
+          if (cond === "face-centered") return "3. Hold still...";
+          if (cond === "face-ready") return faceReadySince > 0 && Date.now() - faceReadySince >= (slowCfg?.faceStableMs ?? 1000) ? "5. Starting calibration..." : "4. Face ready.";
+          return "2. Center your face.";
+        }
+        return "6. Follow the calibration targets.";
+      })(),
       // Phase 17.1: absent entirely in the legacy flow (byte-identical).
       ...(calStage
         ? {
@@ -1374,9 +1823,16 @@ export function createPeekrGazeController(
             yIntercept: lastCalibrationFitDiagnostic.yIntercept,
             meanResidualPx: lastCalibrationFitDiagnostic.meanResidualPx,
             heldOut: lastCalibrationFitDiagnostic.heldOut,
+            modelType: lastCalibrationFitDiagnostic.modelType,
+            gains: lastCalibrationFitDiagnostic.gains,
+            crossAxis: lastCalibrationFitDiagnostic.crossAxis,
+            conditioning: lastCalibrationFitDiagnostic.conditioning,
+            conditionNumber: lastCalibrationFitDiagnostic.conditionNumber,
+            outOfViewportCount: lastCalibrationFitDiagnostic.outOfViewportCount,
           }
         : null,
       rejected: lastCalibrationFitDiagnostic?.rejected ?? null,
+      rejectionReason: lastCalibrationFitDiagnostic?.rejectionReason ?? null,
       validated: validationOutcome,
       independentValidated: independentValidationOutcome,
       independentValidation:
@@ -1446,26 +1902,105 @@ export function createPeekrGazeController(
     }
   };
   const FACE_CONDITION_MESSAGES: Record<FaceCondition, string> = {
-    "no-face": "Move into the camera view.",
-    "face-too-far": "Move closer.",
-    "face-too-close": "Move farther away.",
-    "face-left": "Move your face slightly right.",
-    "face-right": "Move your face slightly left.",
-    "face-top": "Move your face slightly down.",
-    "face-bottom": "Move your face slightly up.",
-    "face-not-frontal": "Keep your face straight.",
-    "face-centered": "Hold your position.",
-    "face-ready": "Face position stable.",
-    "face-unstable": "Keep your head steady.",
+    "no-face": "Face not detected.",
+    "face-detected": "Center your face.",
+    "face-too-far": "Move closer",
+    "face-too-close": "Move farther away",
+    "face-left": "Move slightly right",
+    "face-right": "Move slightly left",
+    "face-top": "Move slightly down",
+    "face-bottom": "Move slightly up",
+    "face-not-frontal": "Keep your face straight",
+    "face-centered": "Hold still.",
+    "face-ready": "Starting calibration.",
+    "face-unstable": "Hold still.",
+    "tracking-lost": "Face not detected.",
+  };
+
+  const executeBlinkClick = (point: { x: number; y: number }) => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const clientX = Math.round(point.x * window.innerWidth);
+    const clientY = Math.round(point.y * window.innerHeight);
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el) return;
+
+    const controlEl = el.closest("[data-pfvb-control]") as HTMLElement | null;
+    const targetId = controlEl?.getAttribute("data-pfvb-control");
+
+    if (targetId) {
+      const regTarget = getControlTarget(targetId);
+      if (regTarget) {
+        dispatchControlEvent(
+          makeControlEvent("gaze", "dwell", { target: { id: targetId }, confidence: 1.0 }),
+          { execute: true }
+        );
+      } else {
+        activateDomControlTarget(targetId);
+      }
+    } else {
+      (el as HTMLElement).click?.();
+    }
+
+    try {
+      const evt = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        view: window,
+      });
+      el.dispatchEvent(evt);
+    } catch {
+      /* best-effort synthetic click */
+    }
+
+    setStatus({
+      state: "running",
+      target: targetId ?? lastTarget,
+      lastEvent: `Blink clicked at (${Math.round(point.x * 100)}%, ${Math.round(point.y * 100)}%)`,
+      ...(opts.emitGazePoint && lastGazePoint ? { gazePoint: lastGazePoint } : {}),
+      pipeline: { ...pipelineDiagnostics },
+    });
   };
 
   const onFace = (box: FaceBox | null) => {
     // Face positioning guides SETUP/CALIBRATION only: during running, dwell
     // speech owns the audio channel (never fight target announcements).
     if (disposed || userPaused || autoPaused) return;
+
+    if (state === "running") {
+      if (box && (box.confidence === undefined || box.confidence >= 0.5)) {
+        pipelineDiagnostics.faceDetected = true;
+      } else if (!box) {
+        pipelineDiagnostics.faceDetected = false;
+        blinkDetector.reset();
+      }
+
+      if (box?.eyeOpenness !== undefined) {
+        pipelineDiagnostics.eyeLandmarksDetected = true;
+      }
+
+      const ear = (box?.earLeft !== undefined && box?.earRight !== undefined)
+        ? { left: box.earLeft, right: box.earRight }
+        : (box?.eyeOpenness ?? null);
+      const clickEvent = blinkDetector.observe(ear, Date.now(), lastGazePoint ?? null);
+      const bDiag = blinkDetector.getDiagnostics();
+      pipelineDiagnostics.blinkEventsCount = bDiag.blinkEventsCount;
+      pipelineDiagnostics.rejectedNaturalBlinksCount = bDiag.naturalBlinksRejected;
+      pipelineDiagnostics.blinkClicksCount = bDiag.totalClicks;
+      if (clickEvent && clickEvent.clicked) {
+        executeBlinkClick(clickEvent.position);
+      }
+      return;
+    }
+
     if (state !== "calibrating") return;
     const condition = faceEvaluator.observe(box);
     pipelineDiagnostics.faceCondition = condition;
+    pipelineDiagnostics.faceDetected = condition !== "no-face";
+    if (box?.eyeOpenness !== undefined) {
+      pipelineDiagnostics.eyeLandmarksDetected = true;
+    }
     pipelineDiagnostics.confidence =
       condition === "face-ready" ? 100 :
       condition === "face-centered" ? 85 :
@@ -1485,15 +2020,19 @@ export function createPeekrGazeController(
       faceEventsSeen += 1;
       setStatus({
         state: "calibrating",
-        message: FACE_CONDITION_MESSAGES[condition] ?? "Position your face in the center of the camera view.",
+        message: FACE_CONDITION_MESSAGES[condition] ?? "Face not detected",
         calibration: currentCalibrationStatus(),
       });
       if (condition === "face-ready") {
         if (faceReadySince === 0) faceReadySince = Date.now();
         if (Date.now() - faceReadySince >= slowCfg.faceStableMs) {
           faceReadySince = 0;
-          // Announce the completed positioning; point 1 starts when that
-          // announcement finishes (or times out) — never mid-utterance.
+          calStage = "collecting";
+          setStatus({
+            state: "calibrating",
+            message: "Starting calibration...",
+            calibration: currentCalibrationStatus(),
+          });
           emitSpeechPaced({ kind: "face-ready-hold" }, beginPoint0);
         }
       } else {
@@ -1517,7 +2056,7 @@ export function createPeekrGazeController(
     pendingAdvanceAt = 0;
     setStatus({
       state: "calibrating",
-      message: "Look at each highlighted target until it advances.",
+      message: "Follow the calibration targets.",
       calibration: currentCalibrationStatus(),
     });
     emitSpeechPaced({
@@ -1598,7 +2137,8 @@ export function createPeekrGazeController(
             raw[1],
             p.distToScreen,
             p.xIntercept,
-            p.yIntercept
+            p.yIntercept,
+            p.affine
           );
           if (!px || px.length < 2 || ![px[0], px[1]].every(Number.isFinite)) return false;
           const [vx, vy] = screenPxToViewportPx(px, viewport);
@@ -1706,7 +2246,8 @@ export function createPeekrGazeController(
             sample.raw[1],
             fit.distToScreen,
             fit.xIntercept,
-            fit.yIntercept
+            fit.yIntercept,
+            fit.affine
           );
           const [vx, vy] = screenPxToViewportPx(px ?? [], viewport);
           if ([vx, vy].every(Number.isFinite)) {
@@ -1763,6 +2304,13 @@ export function createPeekrGazeController(
           meanResidualPx: residualPx,
           heldOut: fit.heldOut,
           rejected: true,
+          rejectionReason: cause || "residual over threshold",
+          modelType: fit.modelType,
+          gains: fit.gains,
+          crossAxis: fit.crossAxis,
+          conditioning: fit.conditioning,
+          conditionNumber: fit.conditionNumber,
+          outOfViewportCount: outOfViewportPoints.length,
         };
         fit = null; // an unusable mapping is never used for gaze
         provisionalFit = null;
@@ -1791,6 +2339,13 @@ export function createPeekrGazeController(
         meanResidualPx: residualPx,
         heldOut: fit.heldOut,
         rejected: false,
+        rejectionReason: null,
+        modelType: fit.modelType,
+        gains: fit.gains,
+        crossAxis: fit.crossAxis,
+        conditioning: fit.conditioning,
+        conditionNumber: fit.conditionNumber,
+        outOfViewportCount: 0,
       };
       // Phase 17.2: the fit is accepted but NOT yet verified — the outcome
       // stays null until the validation pass concludes (legacy: null forever).
@@ -2273,7 +2828,8 @@ export function createPeekrGazeController(
             cpu[1],
             fit.distToScreen,
             fit.xIntercept,
-            fit.yIntercept
+            fit.yIntercept,
+            fit.affine
           );
         } catch {
           diagnostics.droppedInvalidCoord += 1;
@@ -2361,7 +2917,8 @@ export function createPeekrGazeController(
             cpu[1],
             fit.distToScreen,
             fit.xIntercept,
-            fit.yIntercept
+            fit.yIntercept,
+            fit.affine
           );
         } catch {
           diagnostics.droppedInvalidCoord += 1;
@@ -2454,7 +3011,8 @@ export function createPeekrGazeController(
             cpu[1],
             provisionalFit.distToScreen,
             provisionalFit.xIntercept,
-            provisionalFit.yIntercept
+            provisionalFit.yIntercept,
+            provisionalFit.affine
           );
           if (ppx && ppx.length >= 2 && [ppx[0], ppx[1]].every(Number.isFinite)) {
             const [pvx, pvy] = screenPxToViewportPx(ppx, {
@@ -2526,6 +3084,7 @@ export function createPeekrGazeController(
       clearGazePoint(true);
       return;
     }
+    pipelineDiagnostics.gazeCoordsProduced = true;
     let px: number[];
     try {
       px = calibrationMath().moveCalibratedDot(
@@ -2533,7 +3092,8 @@ export function createPeekrGazeController(
         raw[1],
         fit.distToScreen,
         fit.xIntercept,
-        fit.yIntercept
+        fit.yIntercept,
+        fit.affine
       );
     } catch {
       // One bad mapping is one INVALID frame: cancel the dwell (never freeze
@@ -2551,6 +3111,7 @@ export function createPeekrGazeController(
       clearGazePoint(true);
       return;
     }
+    pipelineDiagnostics.calibratedCoordsProduced = true;
     lastGazeAt = Date.now(); // ONLY a valid, finite, mapped frame refreshes the watchdog
     // Phase 16.2 (D-A): the vendored mapping emits SCREEN px; everything
     // downstream (hit-testing, dwell, the panel) lives in the VIEWPORT.
@@ -2565,8 +3126,8 @@ export function createPeekrGazeController(
       clearGazePoint(true);
       return;
     }
-    const nx = Math.min(1, Math.max(0, vx / window.innerWidth));
-    const ny = Math.min(1, Math.max(0, vy / window.innerHeight));
+    const nx = Math.min(0.99, Math.max(0.01, vx / window.innerWidth));
+    const ny = Math.min(0.99, Math.max(0.01, vy / window.innerHeight));
     // Phase 17.2: an off-viewport prediction is still RESOLVED (through the
     // clamp, keeping the bounded-coordinate contract G5 pins) so the
     // diagnostic recorder sees it — but it can never enter the dwell or
@@ -2587,6 +3148,9 @@ export function createPeekrGazeController(
         outOfViewport: offViewport,
       };
       gazePointEmitted = true;
+      pipelineDiagnostics.cursorRendered = !offViewport;
+      pipelineDiagnostics.cursorMovementUpdated = true;
+      pipelineDiagnostics.cursorUpdatesCount = (pipelineDiagnostics.cursorUpdatesCount ?? 0) + 1;
     }
     const resolvedId = resolveTargetId({ x: nx, y: ny });
     const rawTargetId = offViewport ? null : resolvedId;
@@ -2762,6 +3326,7 @@ export function createPeekrGazeController(
     if (typeof document !== "undefined") {
       document.removeEventListener("mousedown", onUserDirectInput, true);
       document.removeEventListener("keydown", onUserDirectInput, true);
+      document.removeEventListener("mousemove", onUserDirectInput, true);
     }
   };
 
@@ -2988,12 +3553,41 @@ export function createPeekrGazeController(
             onGaze,
             onFace, // Phase 17: local face-positioning evidence (bbox only)
             onDiagnostic: (diag: { kind: string; count?: number; error?: string }) => {
-              if (diag.kind === "mesh-frame") {
+              if (diag.kind === "camera-frame") {
+                pipelineDiagnostics.cameraFramesReceived = (pipelineDiagnostics.cameraFramesReceived ?? 0) + 1;
+              } else if (diag.kind === "mesh-frame") {
                 pipelineDiagnostics.faceMeshFrames += 1;
               } else if (diag.kind === "face-detected") {
                 if ((diag.count ?? 0) > 0) {
                   pipelineDiagnostics.faceDetectedFrames += 1;
+                  pipelineDiagnostics.faceDetected = true;
                 }
+              } else if (diag.kind === "eye-landmarks") {
+                if ((diag.count ?? 0) > 0) {
+                  pipelineDiagnostics.eyeLandmarksDetected = true;
+                }
+              } else if (diag.kind === "inference-request") {
+                pipelineDiagnostics.inferenceRequests = (pipelineDiagnostics.inferenceRequests ?? 0) + 1;
+              } else if (diag.kind === "inference-response") {
+                pipelineDiagnostics.inferenceResponses = (pipelineDiagnostics.inferenceResponses ?? 0) + 1;
+              } else if (diag.kind === "inference-success") {
+                pipelineDiagnostics.inferenceSuccesses = (pipelineDiagnostics.inferenceSuccesses ?? 0) + 1;
+                pipelineDiagnostics.inferenceResponses = (pipelineDiagnostics.inferenceResponses ?? 0) + 1;
+              } else if (diag.kind === "inference-error") {
+                pipelineDiagnostics.inferenceErrors = (pipelineDiagnostics.inferenceErrors ?? 0) + 1;
+                pipelineDiagnostics.inferenceResponses = (pipelineDiagnostics.inferenceResponses ?? 0) + 1;
+                pipelineDiagnostics.workerError = diag.error;
+              } else if (diag.kind === "valid-gaze-output") {
+                pipelineDiagnostics.validGazeOutputs = (pipelineDiagnostics.validGazeOutputs ?? 0) + 1;
+                pipelineDiagnostics.gazeCoordsProduced = true;
+              } else if (diag.kind === "invalid-gaze-output") {
+                pipelineDiagnostics.invalidGazeOutputs = (pipelineDiagnostics.invalidGazeOutputs ?? 0) + 1;
+              } else if (diag.kind === "gaze-callback-emitted") {
+                pipelineDiagnostics.gazeCallbacksEmitted = (pipelineDiagnostics.gazeCallbacksEmitted ?? 0) + 1;
+              } else if (diag.kind === "gaze-frame") {
+                pipelineDiagnostics.gazeCoordsProduced = true;
+              } else if (diag.kind === "worker-error") {
+                pipelineDiagnostics.workerError = diag.error;
               }
             },
             onStream: (s: MediaStream) => {
@@ -3050,6 +3644,7 @@ export function createPeekrGazeController(
           document.addEventListener("visibilitychange", onVisibility);
           document.addEventListener("mousedown", onUserDirectInput, true);
           document.addEventListener("keydown", onUserDirectInput, true);
+          document.addEventListener("mousemove", onUserDirectInput, true);
         }
         state = "calibrating";
         setStatus({
@@ -3071,7 +3666,7 @@ export function createPeekrGazeController(
             faceReadySince = 0;
             setStatus({
               state: "calibrating",
-              message: "Position your face in the center of the camera view.",
+              message: "Move into camera view",
               calibration: currentCalibrationStatus(),
             });
             emitGuidance({ kind: "face-instructions" });
@@ -3211,6 +3806,7 @@ export function createPeekrGazeController(
         document.removeEventListener("visibilitychange", onVisibility);
         document.removeEventListener("mousedown", onUserDirectInput, true);
         document.removeEventListener("keydown", onUserDirectInput, true);
+        document.removeEventListener("mousemove", onUserDirectInput, true);
       }
       try {
         core()?.stopEyeTracking();

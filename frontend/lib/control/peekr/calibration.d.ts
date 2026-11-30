@@ -13,5 +13,9 @@ export declare function moveCalibratedDot(
   rawY: number,
   distToScreen: number,
   x_intercept: number,
-  y_intercept: number
+  y_intercept: number,
+  affine?: {
+    weightsX: [number, number, number];
+    weightsY: [number, number, number];
+  }
 ): number[];

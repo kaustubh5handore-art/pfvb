@@ -86,7 +86,19 @@ let rightEyectx;
 function postToWorker(payload, generation) {
   workerBusy = true;
   inFlightGeneration = generation;
-  eyeTrackingWorker.postMessage(payload);
+  if (currentOnDiagnostic) currentOnDiagnostic({ kind: "inference-request" });
+  try {
+    const d1 = payload.input1?.data?.buffer;
+    const d2 = payload.input2?.data?.buffer;
+    const dk = payload.kps?.data?.buffer;
+    if (d1 && d2 && dk && typeof eyeTrackingWorker.postMessage === "function") {
+      eyeTrackingWorker.postMessage(payload, [d1, d2, dk]);
+    } else {
+      eyeTrackingWorker.postMessage(payload);
+    }
+  } catch {
+    eyeTrackingWorker.postMessage(payload);
+  }
 }
 
 function flushPendingWorkerPost() {
@@ -99,6 +111,100 @@ function flushPendingWorkerPost() {
   postToWorker(next.payload, next.generation);
 }
 
+let mainThreadSession = null;
+let mainThreadOrt = null;
+let mainThreadBusy = false;
+
+async function initMainThreadFallback() {
+  if (mainThreadSession) return mainThreadSession;
+  try {
+    let ort = (typeof window !== "undefined" && window.ort) || (typeof globalThis !== "undefined" && globalThis.ort);
+    if (!ort && typeof document !== "undefined") {
+      await new Promise((res) => {
+        const s = document.createElement("script");
+        s.src = "/ort.min.js";
+        s.onload = () => res();
+        s.onerror = () => {
+          const s2 = document.createElement("script");
+          s2.src = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort.min.js";
+          s2.onload = () => res();
+          s2.onerror = () => res();
+          document.head.appendChild(s2);
+        };
+        document.head.appendChild(s);
+      });
+      ort = (typeof window !== "undefined" && window.ort) || (typeof globalThis !== "undefined" && globalThis.ort);
+    }
+    if (!ort) return null;
+    mainThreadOrt = ort;
+    if (ort.env && ort.env.wasm) {
+      ort.env.wasm.wasmPaths = "/";
+      ort.env.wasm.numThreads = 1;
+    }
+    try {
+      mainThreadSession = await ort.InferenceSession.create("/peekr.onnx", {
+        executionProviders: ["wasm"],
+        graphOptimizationLevel: "all",
+      });
+    } catch {
+      mainThreadSession = await ort.InferenceSession.create(
+        "https://cdn.jsdelivr.net/gh/HugoFara/peekr@d3ea61e4a34ce9463d83979c286ba9a8712b514a/public/peekr.onnx",
+        { executionProviders: ["wasm"] }
+      );
+    }
+    console.log("Main-thread fallback ONNX gaze session initialized successfully");
+    if (currentOnDiagnostic) currentOnDiagnostic({ kind: "fallback-loaded" });
+    return mainThreadSession;
+  } catch (err) {
+    console.error("Main-thread fallback session initialization failed:", err);
+    return null;
+  }
+}
+
+async function runMainThreadInference(leftEye, rightEye, kps) {
+  if (!mainThreadSession || !mainThreadOrt || mainThreadBusy) return;
+  mainThreadBusy = true;
+  try {
+    const inputTensor1 = new mainThreadOrt.Tensor("float32", leftEye, [1, 3, 128, 128]);
+    const inputTensor2 = new mainThreadOrt.Tensor("float32", rightEye, [1, 3, 128, 128]);
+    const kpsTensor = new mainThreadOrt.Tensor("float32", kps, [1, 8]);
+    if (currentOnDiagnostic) currentOnDiagnostic({ kind: "inference-request" });
+    const rawOut = await mainThreadSession.run({
+      input1: inputTensor1,
+      input2: inputTensor2,
+      kps: kpsTensor,
+    });
+    if (currentOnDiagnostic) currentOnDiagnostic({ kind: "inference-success" });
+    const outTensor = rawOut.output;
+    const outData = outTensor ? (outTensor.cpuData || outTensor.data) : null;
+    if (outData && outData.length >= 2 && Number.isFinite(outData[0]) && Number.isFinite(outData[1])) {
+      const coords = [outData[0], outData[1]];
+      const data = {
+        output: {
+          cpuData: coords,
+          data: coords,
+        },
+      };
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "valid-gaze-output" });
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "gaze-frame" });
+      if (currentOnGaze) {
+        if (currentOnDiagnostic) currentOnDiagnostic({ kind: "gaze-callback-emitted" });
+        currentOnGaze(data);
+      }
+    } else {
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "invalid-gaze-output" });
+    }
+  } catch (err) {
+    console.error("Main-thread inference error:", err);
+    if (currentOnDiagnostic) {
+      currentOnDiagnostic({ kind: "inference-error", error: err?.message || "Main-thread inference error" });
+      currentOnDiagnostic({ kind: "worker-error", error: err?.message || "Main-thread inference error" });
+    }
+  } finally {
+    mainThreadBusy = false;
+  }
+}
+
 function settleWorkerResponse(data) {
   const wasBusy = workerBusy;
   const genInFlight = inFlightGeneration;
@@ -108,8 +214,19 @@ function settleWorkerResponse(data) {
   // onGaze of the newer run (it would feed the new calibration/dwell with
   // the old run's coordinates). Spurious messages with nothing in flight are
   // unattributable and dropped.
-  if (wasBusy && data && genInFlight === inferenceGeneration && currentOnGaze) {
-    currentOnGaze(data);
+  if (wasBusy && data && genInFlight === inferenceGeneration) {
+    if (currentOnDiagnostic) currentOnDiagnostic({ kind: "inference-success" });
+    const outData = data?.output?.cpuData || data?.output?.data;
+    if (outData && outData.length >= 2 && Number.isFinite(outData[0]) && Number.isFinite(outData[1])) {
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "valid-gaze-output" });
+    } else if (outData) {
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "invalid-gaze-output" });
+    }
+    if (currentOnDiagnostic) currentOnDiagnostic({ kind: "gaze-frame" });
+    if (currentOnGaze) {
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "gaze-callback-emitted" });
+      currentOnGaze(data);
+    }
   }
   flushPendingWorkerPost();
 }
@@ -118,12 +235,25 @@ function bindWorkerHandlers(onGazeCallback) {
   // PFVB (deviation 5): the settle path needs the LATEST rebound callback.
   currentOnGaze = onGazeCallback;
   eyeTrackingWorker.onmessage = (e) => {
-    const { type, error, ...data } = e.data;
+    const { type, error, ...data } = e.data || {};
 
     if (error) {
       console.error("Worker error:", error);
-      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "worker-error", error });
-      settleWorkerResponse(null); // an error still frees the in-flight slot
+      if (currentOnDiagnostic) {
+        currentOnDiagnostic({ kind: "inference-error", error });
+        currentOnDiagnostic({ kind: "worker-error", error });
+      }
+      // Trigger main-thread fallback if worker encountered an error
+      if (!mainThreadSession) {
+        initMainThreadFallback().then((sess) => {
+          if (sess) {
+            modelReady = true;
+            while (pendingModelReady.length > 0) pendingModelReady.shift()();
+          }
+        });
+      }
+      workerBusy = false;
+      flushPendingWorkerPost(); // an error frees the in-flight slot without counting as success
       return;
     }
 
@@ -138,7 +268,15 @@ function bindWorkerHandlers(onGazeCallback) {
     }
 
     if (type === "modelLoadFailed") {
-      console.error("⚠️ Model failed to load inside worker");
+      console.error("⚠️ Model failed to load inside worker:", error);
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "worker-error", error: error || "Model failed to load" });
+      // Initialize main-thread fallback so inference proceeds seamlessly
+      initMainThreadFallback().then((sess) => {
+        if (sess) {
+          modelReady = true;
+          while (pendingModelReady.length > 0) pendingModelReady.shift()();
+        }
+      });
       return;
     }
 
@@ -264,6 +402,7 @@ export function startInference() {
     }
 
     try {
+      if (currentOnDiagnostic) currentOnDiagnostic({ kind: "camera-frame" });
       await faceMesh.send({ image: inputVideo });
       sendFailures = 0; // PFVB (deviation 6): a good frame clears the budget
       if (currentOnDiagnostic) currentOnDiagnostic({ kind: "mesh-frame" });
@@ -311,9 +450,13 @@ function onResultsFaceMesh(results) {
   if (currentOnDiagnostic) currentOnDiagnostic({ kind: "face-detected", count: results.multiFaceLandmarks.length });
 
   const landmarks = results.multiFaceLandmarks[0];
+  if (currentOnDiagnostic && landmarks && landmarks.length >= 468) {
+    currentOnDiagnostic({ kind: "eye-landmarks", count: landmarks.length });
+  }
+
   // PFVB (deviation 7): one cheap pass over the landmarks this module
-  // already holds → a normalized selfie-mode bbox (center + size). Landmark
-  // coordinates never leave this function; the box is in-memory only.
+  // already holds → a normalized selfie-mode bbox (center + size) and
+  // bilateral Eye Aspect Ratio (EAR) for blink detection.
   if (currentOnFace) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < landmarks.length; i++) {
@@ -323,15 +466,47 @@ function onResultsFaceMesh(results) {
       if (p.y < minY) minY = p.y;
       if (p.y > maxY) maxY = p.y;
     }
+
+    let eyeOpenness = undefined;
+    let earLeftVal = undefined;
+    let earRightVal = undefined;
+    if (landmarks.length >= 468) {
+      // MediaPipe FaceMesh eyelid indices:
+      // Left eye: top (159), bottom (145), top2 (160), bottom2 (144), outer (33), inner (133)
+      // Right eye: top (386), bottom (374), top2 (385), bottom2 (373), outer (263), inner (362)
+      const p159 = landmarks[159], p145 = landmarks[145], p160 = landmarks[160], p144 = landmarks[144], p33 = landmarks[33], p133 = landmarks[133];
+      const p386 = landmarks[386], p374 = landmarks[374], p385 = landmarks[385], p373 = landmarks[373], p263 = landmarks[263], p362 = landmarks[362];
+      if (p159 && p145 && p160 && p144 && p33 && p133 && p386 && p374 && p385 && p373 && p263 && p362) {
+        const vL1 = Math.hypot(p159.x - p145.x, p159.y - p145.y);
+        const vL2 = Math.hypot(p160.x - p144.x, p160.y - p144.y);
+        const hL = Math.hypot(p33.x - p133.x, p33.y - p133.y);
+        const earL = hL > 1e-6 ? (vL1 + vL2) / (2.0 * hL) : 0;
+
+        const vR1 = Math.hypot(p386.x - p374.x, p386.y - p374.y);
+        const vR2 = Math.hypot(p385.x - p373.x, p385.y - p373.y);
+        const hR = Math.hypot(p263.x - p362.x, p263.y - p362.y);
+        const earR = hR > 1e-6 ? (vR1 + vR2) / (2.0 * hR) : 0;
+
+        earLeftVal = earL;
+        earRightVal = earR;
+        eyeOpenness = (earL + earR) / 2.0;
+      }
+    }
+
     currentOnFace({
       x: (minX + maxX) / 2,
       y: (minY + maxY) / 2,
       width: maxX - minX,
       height: maxY - minY,
+      confidence: 1.0,
+      eyeOpenness,
+      earLeft: earLeftVal,
+      earRight: earRightVal,
     });
   }
-  const w = inputVideo.videoWidth;
-  const h = inputVideo.videoHeight;
+  const w = inputVideo.videoWidth || 640;
+  const h = inputVideo.videoHeight || 480;
+  if (!w || !h || w <= 0 || h <= 0) return;
 
   const leftEyeCoor = [];
   const rightEyeCoor = [];
@@ -383,10 +558,16 @@ function onResultsFaceMesh(results) {
 
   let kpsTensor = preprocess_kps(kps);
 
+  if (mainThreadSession) {
+    runMainThreadInference(leftEye, rightEye, kpsTensor);
+    return;
+  }
+
   const generationAtSubmit = inferenceGeneration;
   const payload = {
     input1: { data: leftEye },
     input2: { data: rightEye },
+    kps: { data: kpsTensor },
     kpsTensor: { data: kpsTensor },
   };
   // PFVB (deviation 5): serialize — at most one request in flight; while the

@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
+import { AgentExpression } from "@/components/agent/AgentExpression";
 
 import LanguagePicker, { Language } from "@/components/LanguagePicker";
 import { useVoiceOutput } from "@/hooks/useVoiceOutput";
@@ -64,7 +66,7 @@ export default function DocumentPage() {
         <LanguagePicker value={language} onChange={setLanguage} />
 
         <button type="button" className="vb-mic-button" onClick={() => fileInputRef.current?.click()}>
-          📷 Take or choose a photo
+          <BwIcon name="camera" size={20} style={{ marginRight: 8 }} /> Take or choose a photo
         </button>
         <input
           ref={fileInputRef}
@@ -84,10 +86,20 @@ export default function DocumentPage() {
             className={`vb-answer-box ${guidance.risk_flag !== "low" ? "vb-warn" : ""}`}
             aria-live="polite"
           >
-            {guidance.guidance}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+              <AgentExpression
+                state={documentResultKind(guidance.confidence ?? "medium") === "retake" ? "warning" : "explaining"}
+                size={32}
+                animated={false}
+                style={{ marginTop: 2 }}
+              />
+              <div style={{ flex: 1 }}>
+                {guidance.guidance}
             {documentResultKind(guidance.confidence ?? "medium") === "retake" && (
               <p className="vb-hint">{RETAKE_HINT[language]}</p>
             )}
+              </div>
+            </div>
           </div>
         )}
       </div>

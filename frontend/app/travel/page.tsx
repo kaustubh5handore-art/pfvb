@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { BwIcon, type BwIconName } from "@/components/icons/BwIcon";
 
 import { useSpeechInput } from "@/hooks/useSpeechInput";
 import { deliver } from "@/lib/deliver";
@@ -20,13 +21,13 @@ import { vibrate } from "@/lib/haptics";
 
 type TravelMode = "walking" | "driving" | "transit";
 
-const QUICK_PLACES = [
-  { label: "💊 Pharmacy", query: "pharmacy near me" },
-  { label: "🏧 ATM", query: "ATM near me" },
-  { label: "🚉 Railway station", query: "railway station near me" },
-  { label: "🚏 Bus stop", query: "bus stop near me" },
-  { label: "🏥 Hospital", query: "hospital near me" },
-  { label: "🚻 Accessible toilet", query: "accessible toilet near me" },
+const QUICK_PLACES: Array<{ label: string; iconName: BwIconName; query: string }> = [
+  { label: "Pharmacy", iconName: "hazard", query: "pharmacy near me" },
+  { label: "ATM", iconName: "banknote", query: "ATM near me" },
+  { label: "Railway station", iconName: "train", query: "railway station near me" },
+  { label: "Bus stop", iconName: "bus", query: "bus stop near me" },
+  { label: "Hospital", iconName: "building", query: "hospital near me" },
+  { label: "Accessible toilet", iconName: "hand", query: "accessible toilet near me" },
 ];
 
 export default function TravelPage() {
@@ -158,7 +159,7 @@ export default function TravelPage() {
               }}
               aria-label="Speak the destination"
             >
-              {listening ? "●" : "🎙"}
+              {listening ? "●" : <BwIcon name="mic" size={16} />}
             </button>
           </div>
           {!supported && (
@@ -169,11 +170,11 @@ export default function TravelPage() {
         <div className="setting-row" role="group" aria-label="Travel mode">
           {(
             [
-              ["walking", "🚶 Walking"],
-              ["driving", "🚗 Vehicle"],
-              ["transit", "🚌 Public transport"],
+              ["walking", "Walking", "walk" as BwIconName],
+              ["driving", "Vehicle", "car" as BwIconName],
+              ["transit", "Public transport", "bus" as BwIconName],
             ] as const
-          ).map(([value, label]) => (
+          ).map(([value, label, iconName]) => (
             <button
               key={value}
               type="button"
@@ -181,7 +182,10 @@ export default function TravelPage() {
               onClick={() => setMode(value)}
               aria-pressed={mode === value}
             >
-              {label}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <BwIcon name={iconName} size={16} />
+                {label}
+              </span>
             </button>
           ))}
         </div>
@@ -193,7 +197,7 @@ export default function TravelPage() {
           onClick={openDirections}
           disabled={!destination.trim()}
         >
-          🧭 Start directions
+          <BwIcon name="compass" size={18} style={{ marginRight: 8 }} /> Start directions
         </button>
 
         <div className="guide-step-actions">
@@ -203,13 +207,13 @@ export default function TravelPage() {
             style={{ width: "100%", textDecoration: "none", justifyContent: "center" }}
             onClick={() => vibrate("confirm")}
           >
-            🗣 Guided turn-by-turn — PFVB walks you there (beta)
+            <BwIcon name="voice" size={16} style={{ marginRight: 6 }} /> Guided turn-by-turn — PFVB walks you there (beta)
           </Link>
         </div>
 
         <div className="guide-step-actions">
           <button type="button" className="btn-secondary" onClick={useMyLocation}>
-            📍 Use my location as start point
+            <BwIcon name="pin" size={16} style={{ marginRight: 6 }} /> Use my location as start point
           </button>
           {coords && (
             <span className="vb-hint">
@@ -223,7 +227,7 @@ export default function TravelPage() {
         <div className="guide-step-actions">
           {QUICK_PLACES.map((q) => (
             <button key={q.query} type="button" className="btn-secondary" onClick={() => openSearch(q.query)}>
-              {q.label}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><BwIcon name={q.iconName} size={16} />{q.label}</span>
             </button>
           ))}
         </div>

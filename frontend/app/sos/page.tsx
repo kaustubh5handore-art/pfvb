@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { BwIcon } from "@/components/icons/BwIcon";
 
 import { useSettings } from "@/lib/settings";
 
@@ -133,7 +134,7 @@ export default function SosPage() {
             <p className="sos-title">Tap a person to call or message them</p>
             {location && (
               <p className="vb-hint">
-                📍 Location ready to share:{" "}
+                <BwIcon name="pin" size={14} style={{ marginRight: 4 }} /> Location ready to share:{" "}
                 <a href={mapsLink ?? "#"} target="_blank" rel="noreferrer">
                   open map link
                 </a>
@@ -150,7 +151,7 @@ export default function SosPage() {
             {contacts.map((c) => (
               <div key={c.phone} className="sos-contact-row">
                 <a className="sos-contact-btn sos-call" href={`tel:${c.phone}`}>
-                  📞 Call {c.name}
+                  <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> Call {c.name}
                 </a>
                 <a
                   className="sos-contact-btn sos-sms"
@@ -158,7 +159,7 @@ export default function SosPage() {
                     `EMERGENCY — I need help. ${locationLine}`
                   )}`}
                 >
-                  💬 SMS
+                  <BwIcon name="message" size={16} style={{ marginRight: 6 }} /> SMS
                 </a>
                 <button
                   type="button"
@@ -174,12 +175,12 @@ export default function SosPage() {
             {/* National emergency numbers — always visible, no setup needed */}
             <div className="sos-contact-row">
               <a className="sos-contact-btn sos-call" href="tel:112">
-                📞 112 (National Emergency)
+                <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> 112 (National Emergency)
               </a>
             </div>
             <div className="sos-contact-row">
               <a className="sos-contact-btn sos-call" href="tel:100">
-                📞 100 (Police)
+                <BwIcon name="phone" size={16} style={{ marginRight: 6 }} /> 100 (Police)
               </a>
             </div>
 

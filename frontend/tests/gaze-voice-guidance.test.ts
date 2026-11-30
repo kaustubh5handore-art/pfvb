@@ -90,12 +90,12 @@ describe("facePositioning evaluator (Phase 17/T3)", () => {
       { kind: "face", condition: "face-left" },
       "english"
     );
-    expect(phrase?.text).toBe("Move your face slightly right.");
+    expect(phrase?.text).toBe("Move slightly right");
     ev.reset();
     expect(ev.observe(box(0.95, 0.5))).toBe("face-right");
     expect(
       formatGuidance({ kind: "face", condition: "face-right" }, "english")?.text
-    ).toBe("Move your face slightly left.");
+    ).toBe("Move slightly left");
   });
 
   it("confirms a stable, centered face only after the ready streak (item 5)", () => {
@@ -159,7 +159,7 @@ describe("gaze guidance engine (Phase 17/T2/T4)", () => {
     for (let i = 0; i < 500; i++) {
       h.engine.notify({ kind: "face", condition: "no-face" });
     }
-    expect(h.texts()).toEqual(["Move into the camera view."]);
+    expect(h.texts()).toEqual(["Move into camera view"]);
   });
 
   it("speaks again for the same condition only after the long repeat cooldown", () => {
@@ -179,12 +179,12 @@ describe("gaze guidance engine (Phase 17/T2/T4)", () => {
     h.advance(100);
     h.engine.notify({ kind: "face", condition: "face-left" }); // same, in gap → suppressed
     h.engine.notify({ kind: "face", condition: "no-face" }); // changed, but in 1.5s gap → suppressed
-    expect(h.texts()).toEqual(["Move your face slightly right."]);
+    expect(h.texts()).toEqual(["Move slightly right"]);
     h.advance(1500);
     h.engine.notify({ kind: "face", condition: "no-face" });
     expect(h.texts()).toEqual([
-      "Move your face slightly right.",
-      "Move into the camera view.",
+      "Move slightly right",
+      "Move into camera view",
     ]);
   });
 
@@ -312,7 +312,7 @@ describe("gaze guidance engine (Phase 17/T2/T4)", () => {
     setIntervalSpy.mockRestore();
     // 10k identical events → exactly ONE speak (plus cancel + dispose flushes)
     expect(h.texts()).toEqual([
-      "Move into the camera view.",
+      "Move into camera view",
       "__CANCEL__",
       "__CANCEL__",
     ]);
@@ -710,14 +710,14 @@ describe("Face Position Detection Accuracy, Hysteresis & Stability (PART B/C)", 
     expect(ev.observe(box(0.5, 0.5, 0.12, 0.16))).toBe("face-too-far");
     expect(
       formatGuidance({ kind: "face", condition: "face-too-far" }, "english")?.text
-    ).toBe("Move closer.");
+    ).toBe("Move closer");
 
     ev.reset();
     // Too close (large width)
     expect(ev.observe(box(0.5, 0.5, 0.70, 0.75))).toBe("face-too-close");
     expect(
       formatGuidance({ kind: "face", condition: "face-too-close" }, "english")?.text
-    ).toBe("Move farther away.");
+    ).toBe("Move back slightly");
   });
 
   it("classifies non-frontal face orientation correctly", () => {
@@ -726,7 +726,7 @@ describe("Face Position Detection Accuracy, Hysteresis & Stability (PART B/C)", 
     expect(ev.observe(box(0.5, 0.5, 0.35, 0.40, 0.9, false))).toBe("face-not-frontal");
     expect(
       formatGuidance({ kind: "face", condition: "face-not-frontal" }, "english")?.text
-    ).toBe("Keep your face straight.");
+    ).toBe("Keep your face straight");
 
     ev.reset();
     // Severe profile aspect ratio (narrow width relative to height)
@@ -739,7 +739,7 @@ describe("Face Position Detection Accuracy, Hysteresis & Stability (PART B/C)", 
     expect(ev.observe(box(0.5, 0.5))).toBe("face-centered");
     expect(
       formatGuidance({ kind: "face", condition: "face-centered" }, "english")?.text
-    ).toBe("Hold your position.");
+    ).toBe("Hold still");
 
     // Second observation in center
     expect(ev.observe(box(0.5, 0.5))).toBe("face-centered");
@@ -748,7 +748,7 @@ describe("Face Position Detection Accuracy, Hysteresis & Stability (PART B/C)", 
     expect(ev.observe(box(0.5, 0.5))).toBe("face-ready");
     expect(
       formatGuidance({ kind: "face", condition: "face-ready" }, "english")?.text
-    ).toBe("Face position stable.");
+    ).toBe("Starting calibration...");
   });
 
   it("prevents flickering on boundary values with hysteresis", () => {
@@ -814,17 +814,17 @@ describe("Face Position Detection Accuracy, Hysteresis & Stability (PART B/C)", 
 
   it("ensures visual indicator message is consistent with spoken guidance for all conditions", () => {
     const conditions: Array<{ condition: FaceCondition; text: string }> = [
-      { condition: "no-face", text: "Move into the camera view." },
-      { condition: "face-too-far", text: "Move closer." },
-      { condition: "face-too-close", text: "Move farther away." },
-      { condition: "face-left", text: "Move your face slightly right." },
-      { condition: "face-right", text: "Move your face slightly left." },
-      { condition: "face-top", text: "Move your face slightly down." },
-      { condition: "face-bottom", text: "Move your face slightly up." },
-      { condition: "face-not-frontal", text: "Keep your face straight." },
-      { condition: "face-centered", text: "Hold your position." },
-      { condition: "face-ready", text: "Face position stable." },
-      { condition: "face-unstable", text: "Keep your head steady." },
+      { condition: "no-face", text: "Move into camera view" },
+      { condition: "face-too-far", text: "Move closer" },
+      { condition: "face-too-close", text: "Move back slightly" },
+      { condition: "face-left", text: "Move slightly right" },
+      { condition: "face-right", text: "Move slightly left" },
+      { condition: "face-top", text: "Move slightly down" },
+      { condition: "face-bottom", text: "Move slightly up" },
+      { condition: "face-not-frontal", text: "Keep your face straight" },
+      { condition: "face-centered", text: "Hold still" },
+      { condition: "face-ready", text: "Starting calibration..." },
+      { condition: "face-unstable", text: "Face not detected. Reposition" },
     ];
 
     for (const { condition, text } of conditions) {
@@ -861,5 +861,138 @@ describe("Face Position Detection Accuracy, Hysteresis & Stability (PART B/C)", 
         expect(phrase?.text.length).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe("Part 6 Regression: Setup Experience, Short Guidance & Rapid Transition", () => {
+  const box = (
+    x: number,
+    y: number,
+    width = 0.35,
+    height = 0.40,
+    confidence = 0.95,
+    isFrontal = true
+  ): FaceBox => ({
+    x,
+    y,
+    width,
+    height,
+    confidence,
+    isFrontal,
+  });
+
+  it("provides short face-position instructions across all four languages matching requirements", () => {
+    const expected = {
+      english: {
+        "no-face": "Move into camera view",
+        "face-too-far": "Move closer",
+        "face-too-close": "Move back slightly",
+        "face-left": "Move slightly right",
+        "face-right": "Move slightly left",
+        "face-top": "Move slightly down",
+        "face-bottom": "Move slightly up",
+        "face-not-frontal": "Keep your face straight",
+        "face-centered": "Hold still",
+        "face-ready": "Starting calibration...",
+        "face-unstable": "Face not detected. Reposition",
+      },
+      hindi: {
+        "no-face": "कैमरे के सामने आएं",
+        "face-too-far": "पास आएं",
+        "face-too-close": "थोड़ा पीछे जाएं",
+        "face-left": "थोड़ा दाएँ जाएँ",
+        "face-right": "थोड़ा बाएँ जाएँ",
+        "face-top": "थोड़ा नीचे आएँ",
+        "face-bottom": "थोड़ा ऊपर आएँ",
+        "face-not-frontal": "चेहरा सीधा रखें",
+        "face-centered": "स्थिर रहें",
+        "face-ready": "कैलिब्रेशन शुरू हो रहा है...",
+        "face-unstable": "चेहरा नहीं दिखा। फिर से सामने आएं",
+      },
+      marathi: {
+        "no-face": "कॅमेरासमोर या",
+        "face-too-far": "जवळ या",
+        "face-too-close": "थोडे मागे व्हा",
+        "face-left": "थोडे उजवीकडे व्हा",
+        "face-right": "थोडे डावीकडे व्हा",
+        "face-top": "थोडे खाली व्हा",
+        "face-bottom": "थोडे वर व्हा",
+        "face-not-frontal": "चेहरा सरळ ठेवा",
+        "face-centered": "शांत राहा",
+        "face-ready": "कॅलिब्रेशन सुरू होत आहे...",
+        "face-unstable": "चेहरा आढळला नाही. पुन्हा समोर या",
+      },
+      tamil: {
+        "no-face": "கேமரா முன் வாருங்கள்",
+        "face-too-far": "அருகில் வாருங்கள்",
+        "face-too-close": "சற்று பின் செல்லுங்கள்",
+        "face-left": "சற்று வலதுபுறம் நகருங்கள்",
+        "face-right": "சற்று இடதுபுறம் நகருங்கள்",
+        "face-top": "சற்று கீழே வாருங்கள்",
+        "face-bottom": "சற்று மேலே வாருங்கள்",
+        "face-not-frontal": "முகத்தை நேராக வையுங்கள்",
+        "face-centered": "அசையாமல் இருங்கள்",
+        "face-ready": "அளவுத்திருத்தம் தொடங்குகிறது...",
+        "face-unstable": "முகம் தெரியவில்லை. மீண்டும் நிலைநிறுத்தவும்",
+      },
+    };
+
+    for (const [lang, map] of Object.entries(expected)) {
+      for (const [cond, txt] of Object.entries(map)) {
+        const res = formatGuidance({ kind: "face", condition: cond as FaceCondition }, lang as GuidanceLanguage);
+        expect(res?.text, `Lang ${lang} for ${cond}`).toBe(txt);
+      }
+    }
+  });
+
+  it("resets readiness streak immediately on momentary face loss or low confidence", () => {
+    const ev = createFacePositionEvaluator({ readyStreak: 2 });
+    expect(ev.observe(box(0.5, 0.5))).toBe("face-centered");
+    expect(ev.observe(box(0.5, 0.5))).toBe("face-ready");
+
+    // Face temporarily lost
+    expect(ev.observe(null)).toBe("face-unstable");
+
+    // Face returns: readiness streak must restart from beginning (centered, not ready)
+    expect(ev.observe(box(0.5, 0.5))).toBe("face-centered");
+    expect(ev.observe(box(0.5, 0.5))).toBe("face-ready");
+
+    // Low confidence resets readiness immediately
+    expect(ev.observe(box(0.5, 0.5, 0.35, 0.40, 0.20))).toBe("face-unstable");
+    expect(ev.observe(box(0.5, 0.5, 0.35, 0.40, 0.95))).toBe("face-centered");
+  });
+
+  it("suppresses unnecessary repeated voice instructions for the same condition", () => {
+    let t = 1_000_000;
+    const speaks: string[] = [];
+    const engine = createGazeGuidanceEngine(
+      {
+        speak: (txt) => { speaks.push(txt); },
+        cancelSpeech: () => {},
+        now: () => t,
+      },
+      "english"
+    );
+
+    // Initial instruction
+    engine.notify({ kind: "face", condition: "face-too-far" });
+    expect(speaks).toEqual(["Move closer"]);
+
+    // Rapid repeated events inside 6s cooldown are suppressed
+    t += 500;
+    engine.notify({ kind: "face", condition: "face-too-far" });
+    t += 1000;
+    engine.notify({ kind: "face", condition: "face-too-far" });
+    expect(speaks.length).toBe(1);
+
+    // Transition to a different condition honors min gap (1.5s)
+    t += 1500; // 2.5s from last speak
+    engine.notify({ kind: "face", condition: "face-centered" });
+    expect(speaks).toEqual(["Move closer", "Hold still"]);
+
+    // Repeating the same instruction later inside 6s even after a brief blip is suppressed
+    t += 1600;
+    engine.notify({ kind: "face", condition: "face-centered" });
+    expect(speaks.length).toBe(2);
   });
 });

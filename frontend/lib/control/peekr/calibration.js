@@ -26,7 +26,17 @@ export function calculateCoefficients(distToScreen) {
   return { coef_x, coef_y };
 }
 
-export function moveCalibratedDot(rawX, rawY, distToScreen, x_intercept, y_intercept) {
+export function moveCalibratedDot(rawX, rawY, distToScreen, x_intercept, y_intercept, affine) {
+  if (affine && Array.isArray(affine.weightsX) && Array.isArray(affine.weightsY)) {
+    const cx = rawX - 0.5;
+    const cy = rawY - 0.5;
+    const [wx0, wx1, wx2] = affine.weightsX;
+    const [wy0, wy1, wy2] = affine.weightsY;
+    const xpred = (wx0 * cx + wx1 * cy + wx2) * screen.width;
+    const ypred = (wy0 * cx + wy1 * cy + wy2) * screen.height;
+    return [ xpred, ypred ];
+  }
+
   // Calculate coefficients based on distance
   const { coef_x, coef_y } = calculateCoefficients(distToScreen);
   const xpred = (coef_x * (rawX - 0.5) + x_intercept) * screen.width;
